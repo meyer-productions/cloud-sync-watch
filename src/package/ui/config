@@ -1,0 +1,27 @@
+{
+    "CloudSyncWatch.js": {
+        "SYNO.SDS.CloudSyncWatch.Instance": {
+            "type": "app",
+            "title": "Cloud Sync Watch",
+            "desc": "Cloud Sync Watch",
+            "icon": "images/icon_{0}.png",
+            "appWindow": "SYNO.SDS.CloudSyncWatch.MainWindow",
+            "allUsers": false,
+            "allowMultiInstance": false,
+            "texts": "texts",
+            "preloadTexts": [
+                "notification:alarm_title", "notification:alarm_msg",
+                "notification:ok_title", "notification:ok_msg",
+                "notification:test_title", "notification:test_msg"
+            ],
+            "doesHaveNotification": true,
+            "depend": ["SYNO.SDS.CloudSyncWatch.MainWindow"]
+        },
+        "SYNO.SDS.CloudSyncWatch.MainWindow": {
+            "type": "lib",
+            "title": "Cloud Sync Watch",
+            "icon": "images/icon_{0}.png",
+            "depend": []
+        }
+    }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Nur bei der Deinstallation (nicht beim Update) die Prüfdateien löschen
+if [ "$SYNOPKG_PKG_STATUS" = "UNINSTALL" ]; then
+    /usr/bin/python3 -B "$SYNOPKG_PKGDEST/lib/csw.py" cleanup || true
+fi
+exit 0

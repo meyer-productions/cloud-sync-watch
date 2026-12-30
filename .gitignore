@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+dist/
+.env
+*.log
+
+# Interne Notizen (nicht öffentlich)
+Verlauf.md

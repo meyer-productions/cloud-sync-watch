@@ -1,0 +1,115 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark-1280x320.png">
+  <img alt="Cloud Sync Watch – Know when your Synology stops syncing to Microsoft 365" src="docs/brand/banner-light-1280x320.png">
+</picture>
+
+<p align="center">
+  <img alt="Lizenz MIT" src="https://img.shields.io/badge/Lizenz-MIT-F56230">
+  <img alt="Synology DSM 7" src="https://img.shields.io/badge/Synology-DSM%207-222A31?logo=synology">
+  <img alt="Python 3.8 und neuer" src="https://img.shields.io/badge/Python-3.8%2B-222A31?logo=python&logoColor=white">
+  <img alt="Status Beta" src="https://img.shields.io/badge/Status-Beta-222A31">
+</p>
+
+**Meldet sich, wenn Synology Cloud Sync nichts mehr zu OneDrive for Business oder SharePoint hochlädt.**
+Verliert Cloud Sync die Anmeldung, bleibt der Upload leicht unbemerkt stehen. Dieses DSM-Paket prüft
+regelmässig, ob Dateien wirklich in der Cloud ankommen, und meldet Störungen auf dem DSM-Desktop und per E-Mail.
+
+<p align="center">
+  <img src="docs/screenshots/overview-dark.png" alt="Übersicht mit drei Überwachungen, eine davon gestört" width="80%">
+</p>
+
+> **Beta:** Getestet mit automatischen Tests und einer Microsoft-Attrappe, noch nicht breit auf echten
+> NAS-Geräten. Rückmeldungen gerne als Issue.
+
+## Funktionsweise
+
+1. Das Paket schreibt alle 6 Stunden einen Zeitstempel in eine kleine Prüfdatei im Sync-Ordner.
+2. Cloud Sync lädt sie hoch wie jede andere Datei.
+3. Das Paket liest die Datei über Microsoft Graph aus der Cloud. Kommt der Zeitstempel nicht innert
+   6 Stunden an, gibt es Alarm, danach täglich eine Erinnerung und am Schluss eine Entwarnung.
+
+So fällt jede Ursache auf: abgelaufene Anmeldung, pausierte Aufgabe, voller Speicher. Intervall und
+Toleranz sind einstellbar.
+
+## Funktionen
+
+- **Mehrere Personen und Sites:** beliebig viele OneDrives und SharePoint-Bibliotheken
+- **Assistent für Microsoft 365:** legt die App-Registrierung an und erneuert sie, ohne Handarbeit in Entra ID
+- **Nur die nötigen Rechte:** `Sites.Selected`, lesend, nur auf die überwachten Sites
+- **Ablaufwarnung:** meldet sich 30 Tage, bevor das Secret abläuft
+- **Versteckte Prüfdatei:** auf dem NAS ausgeblendet, siehe [Prüfdatei](#prüfdatei)
+- **Oberfläche in DSM**, hell und dunkel, nur für Administratoren
+
+## Voraussetzungen
+
+- Synology NAS mit DSM 7.0 oder neuer und Cloud Sync, das hochlädt (nur Upload oder bidirektional)
+- Microsoft 365 mit OneDrive for Business oder SharePoint. Private OneDrive-Konten gehen nicht.
+- Für die Einrichtung ein globaler Administrator
+
+## Installation
+
+1. `CloudSyncWatch-<version>.spk` von der [Release-Seite](../../releases) laden.
+2. **Paket-Zentrum > Manuelle Installation**, Datei wählen. Den Hinweis auf den unbekannten Herausgeber bestätigen.
+3. Schreibrecht erteilen: **Systemsteuerung > Freigegebener Ordner > (Ordner) > Bearbeiten >
+   Berechtigungen**, oben «Interner Systembenutzer» wählen und `CloudSyncWatch` **Lesen/Schreiben** geben.
+   Für jeden freigegebenen Ordner mit überwachten Daten nötig. Bei `homes` das Recht direkt auf dem
+   Unterordner der Person setzen (File Station > Eigenschaften > Berechtigung).
+
+## Einrichtung
+
+1. **Cloud Sync Watch** im DSM-Hauptmenü öffnen.
+2. Pro Person oder Site **Hinzufügen**: Bezeichnung, lokaler Ordner und die Adresse **desselben** Ordners in
+   der Cloud. Dazu den Ordner in OneDrive oder SharePoint im Browser öffnen und die Adresszeile kopieren.
+3. **Mit Microsoft verbinden**, den Code auf der Microsoft-Seite eingeben und anmelden. Den Rest erledigt der Assistent.
+4. Unter **Einstellungen** den Mailserver eintragen und testen.
+
+<p align="center">
+  <img src="docs/screenshots/wizard-dark.png" alt="Assistent mit Anmeldecode" width="48%">
+  <img src="docs/screenshots/edit-dark.png" alt="Überwachung bearbeiten" width="48%">
+</p>
+
+Kommt später eine Person oder Site dazu, erscheint «Freigabe fehlt». Dann den Assistenten nochmals starten.
+Genauso wird das Secret erneuert.
+
+## Prüfdatei
+
+Die Datei heisst `.cloudsyncwatch-<id>.txt`. Durch den Punkt ist sie auf dem NAS und normalerweise auch im
+Windows-Explorer ausgeblendet. **In OneDrive und SharePoint im Browser bleibt sie sichtbar**, dort gibt es
+keine versteckten Dateien. Wer sie auch dort aus dem Weg haben will, überwacht einen unauffälligen Unterordner.
+
+Kommt die versteckte Datei beim ersten Mal nach 2 Stunden nicht an, wechselt das Paket selbst auf einen
+sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
+
+## Updates und Deinstallation
+
+- **Update:** neue `.spk` über das Paket-Zentrum installieren, Einstellungen bleiben erhalten.
+- **Deinstallation:** löscht die Prüfdateien auf dem NAS. Die App «NAS Cloud Sync Watch» in Entra ID von
+  Hand löschen.
+
+## Sicherheit
+
+- Die Administrator-Anmeldung wird nicht gespeichert und nur während der Einrichtung verwendet.
+- Für die Freigaben legt der Assistent eine temporäre App mit `Sites.FullControl.All` an und löscht sie am
+  Schluss, auch bei einem Fehler. Misslingt das Löschen, steht es im Protokoll des Assistenten.
+- Secret und Mailpasswort liegen im Klartext in einer Datei, die nur der Paketbenutzer und root lesen können.
+  Die Oberfläche gibt sie nie aus.
+- Das Paket läuft ohne root-Rechte und verbindet sich nur mit Microsoft und dem eingetragenen Mailserver.
+
+## Entwicklung
+
+```bash
+python tools/demo_server.py      # Oberfläche mit Beispieldaten auf http://127.0.0.1:8098
+python -m pytest                 # Tests (pip install pytest)
+python tools/build.py            # baut dist/CloudSyncWatch-<version>.spk
+```
+
+Aufbau und Hintergründe: [docs/TECHNIK.md](docs/TECHNIK.md). Änderungen: [CHANGELOG.md](CHANGELOG.md).
+
+## Markenhinweis
+
+Unabhängiges Projekt, nicht verbunden mit Synology oder Microsoft. Synology, DSM und Cloud Sync sowie
+Microsoft 365, OneDrive und SharePoint sind Marken der jeweiligen Inhaber.
+
+## Lizenz
+
+[MIT](LICENSE), © 2026 [meyer.productions](https://meyer.productions)

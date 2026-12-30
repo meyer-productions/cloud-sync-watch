@@ -1,0 +1,7 @@
+[notification]
+alarm_title="Cloud Sync: problem"
+alarm_msg="Please check: {0}"
+ok_title="Cloud Sync: working again"
+ok_msg="{0}"
+test_title="Cloud Sync Watch"
+test_msg="Desktop notifications work. {0}"

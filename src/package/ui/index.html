@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Sync Watch</title>
+<link rel="icon" href="images/icon_32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="images/icon_64.png" alt="" width="32" height="32">
+  <h1>Cloud Sync Watch</h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="checks">Überwachungen</button>
+    <button role="tab" data-tab="access">Microsoft 365</button>
+    <button role="tab" data-tab="settings">Einstellungen</button>
+  </nav>
+</header>
+<main>
+  <div id="notice" role="status" hidden></div>
+  <div id="banners"></div>
+
+  <section id="tab-checks">
+    <div class="bar"><h2>Überwachungen</h2><button class="primary" id="add">Hinzufügen</button></div>
+    <div id="checks"></div>
+  </section>
+
+  <section id="tab-access" hidden>
+    <div class="bar"><h2>Microsoft 365</h2><button class="primary" data-wizard>Assistent starten</button></div>
+    <p class="muted">Der Assistent legt die App-Registrierung in Entra ID an, erneuert das Secret und
+      gibt der App Leserechte auf die überwachten Sites. Er lässt sich jederzeit wiederholen.</p>
+    <div id="tenants"></div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <h2>Einstellungen</h2>
+    <form id="settings">
+      <fieldset>
+        <legend>Prüfung</legend>
+        <label>Prüfdatei schreiben alle … Stunden<input name="interval_h" type="number" min="1" max="168" required></label>
+        <label>Alarm, wenn sie nach … Stunden nicht in der Cloud ist<input name="tolerance_h" type="number" min="1" max="336" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>E-Mail</legend>
+        <p class="muted wide">Eine DSM-Desktop-Meldung kommt immer. Der Mailserver muss hier eigens
+          eingetragen werden, die DSM-Mailvorlagen stehen Drittpaketen nicht offen.</p>
+        <label class="check wide"><input name="enabled" type="checkbox">Störungen per E-Mail melden</label>
+        <label>SMTP-Server<input name="host" autocomplete="off"></label>
+        <label>Port<input name="port" type="number" min="1" max="65535" required></label>
+        <label>Verschlüsselung<select name="security">
+          <option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">Keine</option>
+        </select></label>
+        <label>Absender<input name="sender" autocomplete="off"></label>
+        <label>Benutzername<input name="user" autocomplete="off"></label>
+        <label>Passwort<input name="password" type="password" autocomplete="new-password"></label>
+        <label class="wide">Empfänger (mehrere mit Komma)<input name="to" autocomplete="off"></label>
+      </fieldset>
+      <div class="actions"><button type="button" id="test-mail">Speichern und testen</button><button class="primary">Speichern</button></div>
+    </form>
+  </section>
+</main>
+
+<dialog id="check-dialog">
+  <form id="check-form">
+    <h2>Überwachung</h2>
+    <label>Bezeichnung (Person oder Site)<input name="name" maxlength="80" required placeholder="z. B. OneDrive Anna"></label>
+    <label>Lokaler Ordner auf dem NAS<input name="local" list="dirs" required autocomplete="off" placeholder="/volume1/…"></label>
+    <datalist id="dirs"></datalist>
+    <label>Derselbe Ordner in der Cloud<input name="url" required autocomplete="off" placeholder="https://firma-my.sharepoint.com/…"></label>
+    <p class="muted">Den Zielordner in OneDrive oder SharePoint im Browser öffnen und die Adresse aus der
+      Adresszeile kopieren. Kein Freigabelink.</p>
+    <label class="check"><input name="hidden" type="checkbox">Prüfdatei verstecken</label>
+    <p class="muted">Auf dem NAS und im Windows-Explorer ist sie dann ausgeblendet, in OneDrive und SharePoint
+      im Browser bleibt sie sichtbar. Tipp: einen unauffälligen Unterordner wählen.</p>
+    <label class="check"><input name="enabled" type="checkbox">Aktiv</label>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Abbrechen</button><button class="primary">Speichern</button></div>
+  </form>
+</dialog>
+
+<dialog id="wizard-dialog">
+  <h2>Mit Microsoft 365 verbinden</h2>
+  <div id="wizard"></div>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <p id="confirm-text"></p>
+  <div class="actions"><button id="confirm-no">Abbrechen</button><button class="danger" id="confirm-yes">Löschen</button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

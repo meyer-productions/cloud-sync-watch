@@ -1,0 +1,43 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        python: ["3.8", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install pytest pyflakes
+      - run: python -m pyflakes src/package/lib tools tests
+      - run: sh -n src/scripts/start-stop-status && shellcheck -s sh src/scripts/*
+      - run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.12'
+        with:
+          name: spk
+          path: dist/*.spk
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+      - run: python3 tools/build.py
+      - run: >
+          gh release create "$GITHUB_REF_NAME" dist/*.spk --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          ${{ startsWith(github.ref_name, 'v0.') && '--prerelease' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

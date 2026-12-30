@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ ! -x /usr/bin/python3 ]; then
+    echo "Python 3 fehlt (/usr/bin/python3). / Python 3 is missing." > "$SYNOPKG_TEMP_LOGFILE"
+    exit 1
+fi
+exit 0

@@ -1,0 +1,343 @@
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+
+import pytest
+
+import api
+import csw
+import wizard
+
+ANNA = ("https://contoso-my.sharepoint.com/my?id=%2Fpersonal%2Fanna%5Fcontoso%5Fcom"
+        "%2FDocuments%2FNAS&viewid=1")
+TEAM = ("https://contoso.sharepoint.com/sites/Projekte/Freigegebene%20Dokumente/Forms/"
+        "AllItems.aspx?id=%2Fsites%2FProjekte%2FFreigegebene%20Dokumente%2FNAS%20Sync")
+ANNA_REF = "contoso-my.sharepoint.com:/personal/anna_contoso_com"
+TEAM_REF = "contoso.sharepoint.com:/sites/Projekte"
+HOUR = 3600
+
+
+def call(action, **data):
+    code, res = api.handle(json.dumps({"action": action, "data": data}))
+    assert code == 200
+    if not res["ok"]:
+        raise ValueError(res["error"])
+    return res["data"]
+
+
+def add(name="Anna", local="/volume1/Daten/Anna", url=ANNA, **kw):
+    return call("save_check", name=name, local=local, url=url, **kw)["id"]
+
+
+def setup_wizard():
+    call("wizard_start")
+    wizard.run(csw._load("wizard.json", {})["id"])
+    return call("wizard_status")
+
+
+def upload(ms, cid, ref=ANNA_REF, folder="NAS"):
+    """Spielt Cloud Sync: lokale Datei in die Cloud kopieren."""
+    c = csw.find(csw.load_config()["checks"], cid)
+    with open(csw.local_file(c)) as f:
+        ms.files[(ref, folder + "/" + csw.file_name(c))] = f.read()
+
+
+@pytest.mark.parametrize("url,host,site,folder", [
+    (ANNA, "contoso-my.sharepoint.com", "/personal/anna_contoso_com",
+     "/personal/anna_contoso_com/Documents/NAS"),
+    (TEAM, "contoso.sharepoint.com", "/sites/Projekte",
+     "/sites/Projekte/Freigegebene Dokumente/NAS Sync"),
+    ("https://contoso.sharepoint.com/sites/Projekte", "contoso.sharepoint.com", "/sites/Projekte", ""),
+    ("https://contoso.sharepoint.com/sites/Projekte/SitePages/Home.aspx",
+     "contoso.sharepoint.com", "/sites/Projekte", ""),
+    ("https://contoso.sharepoint.com/:f:/r/sites/Projekte/Docs/A%20B?csf=1",
+     "contoso.sharepoint.com", "/sites/Projekte", "/sites/Projekte/Docs/A B"),
+    ("https://contoso.sharepoint.com/Docs/Forms/AllItems.aspx", "contoso.sharepoint.com", "", "/Docs"),
+    ("https://contoso-my.sharepoint.com/my?id=%2Fsites%2FProjekte%2FDocs%2FX&listurl="
+     "https%3A%2F%2Fcontoso%2Esharepoint%2Ecom%2Fsites%2FProjekte%2FDocs",
+     "contoso.sharepoint.com", "/sites/Projekte", "/sites/Projekte/Docs/X"),
+])
+def test_parse_url(url, host, site, folder):
+    assert csw.parse_url(url) == {"host": host, "site": site, "folder": folder}
+
+
+@pytest.mark.parametrize("url", [
+    "https://contoso.sharepoint.com/:f:/s/Projekte/Eabc", "https://contoso-my.sharepoint.com/my",
+    "https://onedrive.live.com/?id=root", "https://sharepoint.com.evil.ch/sites/x",
+    "http://contoso.sharepoint.com/sites/x", "https://evil.ch/x.sharepoint.com", ""])
+def test_parse_url_rejects(url):
+    with pytest.raises(ValueError):
+        csw.parse_url(url)
+
+
+@pytest.mark.parametrize("path", ["/etc", "/volume1", "/volume1/@appstore/x", "/volume1/a/../../etc",
+                                  "volume1/a", "/volume1/#recycle"])
+def test_local_folder_rejects(path):
+    with pytest.raises(ValueError):
+        csw.check_local(path)
+
+
+def test_wizard_creates_everything_and_cleans_up(ms):
+    a = add()
+    b = add("Projekte", "/volume1/Daten/Projekte", TEAM)
+    assert call("check", id=a)["status"] == "setup"
+    ms.lag = 3
+    res = setup_wizard()
+    assert res["state"] == "done", res
+    assert {c["status"] for c in call("get")["checks"]} == {"new"}
+    (app,) = ms.apps.values()                      # Setup-App ist weg
+    assert app["name"] == wizard.APP_NAME
+    assert ms.roles[app["appId"]] == {"Sites.Selected"}
+    assert ms.grants == {ANNA_REF: {app["appId"]}, TEAM_REF: {app["appId"]}}
+    for cid, ref, folder in ((a, ANNA_REF, "NAS"), (b, TEAM_REF, "NAS Sync")):
+        assert call("check", id=cid)["status"] == "pending"
+        upload(ms, cid, ref, folder)
+        assert call("check", id=cid)["status"] == "ok"
+    assert all(c["granted"] for c in call("get")["checks"])
+
+
+def test_wizard_renews_secret(ms):
+    add()
+    setup_wizard()
+    first = csw.load_config()["tenants"][0]
+    ms.max_secret_days = 200
+    assert setup_wizard()["state"] == "done"
+    (second,) = csw.load_config()["tenants"]
+    assert second["client_id"] == first["client_id"] and second["secret"] != first["secret"]
+    assert 179 < (second["expires"] - csw.time.time()) / 86400 < 181
+    (app,) = ms.apps.values()
+    assert list(app["secrets"].values()) == [second["secret"]]
+
+
+def test_wizard_recreates_deleted_app(ms):
+    add()
+    setup_wizard()
+    ms.apps.clear()
+    assert setup_wizard()["state"] == "done"
+    assert len(csw.load_config()["tenants"]) == 1 and len(ms.apps) == 1
+
+
+def test_wizard_failure_still_removes_setup_app(ms):
+    add()
+    ms.fail_grant = ANNA_REF
+    res = setup_wizard()
+    assert res["state"] == "failed" and "Freigabe" in res["message"]
+    assert [a["name"] for a in ms.apps.values()] == [wizard.APP_NAME]
+    assert not call("get")["checks"][0]["granted"]
+
+
+def test_wizard_wrong_tenant(ms):
+    add(url="https://fabrikam.sharepoint.com/sites/x/Docs")
+    res = setup_wizard()
+    assert res["state"] == "failed" and "contoso" in res["message"]
+    assert not ms.apps
+
+
+def test_wizard_link_login_when_device_code_blocked(ms, clock, monkeypatch):
+    add()
+    ms.device_error = "AADSTS53003: blocked by Conditional Access"
+    call("wizard_start")
+    wid = csw._load("wizard.json", {})["id"]
+    sent = []
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        w = call("wizard_status")
+        if w["state"] == "login" and w["message"] and not sent:
+            assert "53003" in w["message"] and w["user_code"] == ""
+            with pytest.raises(ValueError):
+                call("wizard_code", address="http://localhost/?code=good&state=falsch")
+            call("wizard_code", address="http://localhost/?code=good&state=" + wid)
+            sent.append(1)
+    monkeypatch.setattr(wizard, "sleep", sleep)
+    wizard.run(wid)
+    assert sent and call("wizard_status")["state"] == "done"
+
+
+def test_wizard_cancel(ms, monkeypatch):
+    add()
+    ms.signed_in = False
+    call("wizard_start")
+    monkeypatch.setattr(wizard, "sleep", lambda s: call("wizard_cancel"))
+    wizard.run(csw._load("wizard.json", {})["id"])
+    assert call("wizard_status")["state"] == "cancelled" and not ms.apps
+
+
+def ready(ms):
+    cid = add()
+    setup_wizard()
+    csw.run_check(cid)
+    upload(ms, cid)
+    assert csw.run_check(cid)["status"] == "ok"
+    return cid
+
+
+def run_hours(clock, hours, each=None):
+    for _ in range(int(hours * 4)):
+        clock.now += 900
+        csw.cycle()
+        if each:
+            each()
+
+
+def test_alarm_reminder_and_recovery(ms, clock, monkeypatch):
+    mails = []
+    monkeypatch.setattr(csw, "send_mail", lambda m, s, b: mails.append((s, b)))
+    call("save_settings", interval_h=6, tolerance_h=6, mail={
+        "enabled": True, "host": "smtp", "port": 587, "security": "starttls",
+        "user": "u", "password": "p", "sender": "", "to": "x@example.com"})
+    cid = ready(ms)
+    run_hours(clock, 48, lambda: upload(ms, cid))
+    assert mails == []
+    run_hours(clock, 12.5)                          # Cloud Sync steht
+    assert len(mails) == 1 and "Störung" in mails[0][0] and "Anmeldung" in mails[0][1]
+    run_hours(clock, 23)
+    assert len(mails) == 1
+    run_hours(clock, 2)
+    assert len(mails) == 2                          # Erinnerung nach 24 h
+    upload(ms, cid)
+    run_hours(clock, 1)
+    assert len(mails) == 3 and "wieder in Ordnung" in mails[2][0]
+    assert call("get")["settings"]["mail"]["has_password"]
+
+
+def test_hidden_file_falls_back_to_visible(ms, clock):
+    cid = add()
+    setup_wizard()
+
+    def cloud_sync_ignores_dotfiles():
+        if not csw.find(csw.load_config()["checks"], cid)["hidden"]:
+            upload(ms, cid)
+    csw.run_check(cid)
+    folder = ms.root / "volume1/Daten/Anna"
+    assert [f.name for f in folder.iterdir()] == [".cloudsyncwatch-%s.txt" % cid]
+    run_hours(clock, 3, cloud_sync_ignores_dotfiles)
+    assert [f.name for f in folder.iterdir()] == ["cloudsyncwatch-%s.txt" % cid]
+    assert call("get")["checks"][0]["status"] == "ok"
+
+
+def test_short_outage_is_silent(ms, clock):
+    cid = ready(ms)
+    ms.log.clear()
+    ms.down = True
+    clock.now += 7 * HOUR
+    csw.cycle()
+    assert not any(x.startswith("desktop") for x in ms.log)
+    run_hours(clock, 1)
+    assert any(x.startswith("desktop alarm") for x in ms.log)
+    assert csw.load_state()["checks"][cid]["status"] == "error"
+
+
+def test_secret_expiry_warning(ms, clock):
+    cid = ready(ms)
+    ms.log.clear()
+    cfg = csw.load_config()
+    cfg["tenants"][0]["expires"] = int(clock.now + 20 * 86400)
+    csw.save_config(cfg)
+    run_hours(clock, 24, lambda: upload(ms, cid))
+    assert sum(x.startswith("desktop alarm Zugang") for x in ms.log) == 1
+
+
+def test_missing_folder_and_delete(ms):
+    cid = add(local="/volume1/Daten/Fehlt")
+    res = call("check", id=cid)
+    assert res["status"] == "error" and csw.PKG in res["message"]
+    ok = add("Zwei")
+    call("check", id=ok)
+    assert os.listdir(str(ms.root / "volume1/Daten/Anna"))
+    call("delete_check", id=ok)
+    assert not os.listdir(str(ms.root / "volume1/Daten/Anna"))
+
+
+def test_no_secrets_in_api(ms):
+    ready(ms)
+    dump = json.dumps(call("get"))
+    assert csw.load_config()["tenants"][0]["secret"] not in dump
+    assert "password\"" not in dump.replace("has_password\"", "")
+
+
+def test_dirs(ms):
+    assert call("dirs", prefix="/volume1/Daten/P")["dirs"] == ["/volume1/Daten/Projekte"]
+    assert call("dirs", prefix="/etc/")["dirs"] == []
+    assert call("dirs", prefix="/volume1/../")["dirs"] == []
+
+
+def test_bad_requests():
+    assert api.handle("x")[0] == 400
+    assert api.handle('{"action":"handle"}')[0] == 400
+    assert api.handle("[]")[0] == 400
+
+
+@pytest.mark.parametrize("env,code", [
+    ({"REQUEST_METHOD": "GET"}, 405),
+    ({"REQUEST_METHOD": "POST", "CONTENT_TYPE": "text/plain"}, 405),
+    ({"REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json"}, 401)])
+def test_cgi_without_login(env, code):
+    cgi = os.path.join(os.path.dirname(api.__file__), "..", "ui", "api.cgi")
+    out = subprocess.run([sys.executable, cgi], env=dict(os.environ, **env), input=b"{}",
+                         stdout=subprocess.PIPE, check=True).stdout
+    assert out.startswith(b"Status: %d" % code)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="DSM-Benutzerprüfung braucht Linux")
+@pytest.mark.parametrize("admin,code", [(True, 200), (False, 403)])
+def test_cgi_login(tmp_path, monkeypatch, capfdbinary, admin, code):
+    import io
+    auth = tmp_path / "authenticate.cgi"
+    auth.write_text('#!/bin/sh\n[ "$QUERY_STRING" = "SynoToken=abc" ] && echo anna\n')
+    auth.chmod(0o755)
+    monkeypatch.setattr(api, "AUTHENTICATE", str(auth))
+    monkeypatch.setattr(api, "is_admin", lambda u: admin and u == "anna")
+    body = b'{"action":"dirs","data":{"prefix":"/etc/"}}'
+    for k, v in {"REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                 "HTTP_X_SYNO_TOKEN": "abc", "CONTENT_LENGTH": str(len(body))}.items():
+        monkeypatch.setenv(k, v)
+
+    class In:
+        buffer = io.BytesIO(body)
+    monkeypatch.setattr(sys, "stdin", In)
+    api.main()
+    sys.stdout.flush()
+    assert capfdbinary.readouterr().out.startswith(b"Status: %d" % code)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="start-stop-status braucht Linux")
+def test_service_script(tmp_path):
+    base = os.path.join(os.path.dirname(api.__file__), "..", "..")
+    script = os.path.join(base, "scripts", "start-stop-status")
+    fake = tmp_path / "lib"
+    fake.mkdir()
+    for f in ("csw.py", "wizard.py"):
+        src = open(os.path.join(base, "package/lib", f), encoding="utf-8").read()
+        (fake / f).write_text(re.sub(r'^VAR = .*$', 'VAR = %r' % str(tmp_path), src, flags=re.M),
+                              encoding="utf-8")
+    env = dict(os.environ, SYNOPKG_PKGVAR=str(tmp_path), SYNOPKG_PKGDEST=str(tmp_path))
+
+    def ctl(cmd):
+        return subprocess.run(["sh", script, cmd], env=env).returncode
+    assert ctl("status") == 3
+    assert ctl("start") == 0 and ctl("status") == 0
+    out = subprocess.run([sys.executable, str(fake / "csw.py"), "status"])
+    assert out.returncode == 0
+    assert ctl("stop") == 0 and ctl("status") == 3
+    assert subprocess.run([sys.executable, str(fake / "csw.py"), "status"]).returncode == 1
+
+
+def test_package():
+    import build
+    with tarfile.open(build.build()) as spk:
+        names = {m.name: m for m in spk.getmembers()}
+        assert {"INFO", "package.tgz", "PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG",
+                "conf/privilege", "scripts/start-stop-status"} <= set(names)
+        assert names["scripts/start-stop-status"].mode == 0o755
+        assert b"@" not in spk.extractfile("INFO").read()
+        with tarfile.open(fileobj=spk.extractfile("package.tgz")) as pkg:
+            inner = {m.name: m for m in pkg.getmembers()}
+            assert inner["ui/api.cgi"].mode == 0o755
+            assert b"\r" not in pkg.extractfile("ui/api.cgi").read()
+            assert "ui/images/icon_256.png" in inner and "lib/wizard.py" in inner
+
+

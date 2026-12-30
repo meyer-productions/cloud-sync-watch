@@ -1,0 +1,7 @@
+[notification]
+alarm_title="Cloud Sync: Störung"
+alarm_msg="Bitte prüfen: {0}"
+ok_title="Cloud Sync: wieder in Ordnung"
+ok_msg="{0}"
+test_title="Cloud Sync Watch"
+test_msg="Die Desktop-Meldung funktioniert. {0}"
