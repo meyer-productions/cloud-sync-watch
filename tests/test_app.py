@@ -196,7 +196,7 @@ def test_alarm_reminder_and_recovery(ms, clock, monkeypatch):
     mails = []
     monkeypatch.setattr(csw, "send_mail", lambda m, s, b: mails.append((s, b)))
     call("save_settings", interval_h=6, tolerance_h=6, mail={
-        "enabled": True, "host": "smtp", "port": 587, "security": "starttls",
+        "mode": "smtp", "host": "smtp", "port": 587, "security": "starttls",
         "user": "u", "password": "p", "sender": "", "to": "x@example.com"})
     cid = ready(ms)
     run_hours(clock, 48, lambda: upload(ms, cid))
@@ -259,6 +259,92 @@ def test_missing_folder_and_delete(ms):
     assert os.listdir(str(ms.root / "volume1/Daten/Anna"))
     call("delete_check", id=ok)
     assert not os.listdir(str(ms.root / "volume1/Daten/Anna"))
+
+
+def dsm_mail_on(**texts):
+    call("save_settings", interval_h=6, tolerance_h=6, texts=texts, mail={
+        "mode": "dsm", "port": 587, "security": "starttls", "to": "x@example.com"})
+
+
+def test_old_smtp_setting_is_kept(ms):
+    csw._save("config.json", {"settings": {"mail": {"enabled": True, "host": "h"}}})
+    assert csw.load_config()["settings"]["mail"]["mode"] == "smtp"
+    csw._save("config.json", {"settings": {"mail": {"enabled": False, "host": "h"}}})
+    assert csw.load_config()["settings"]["mail"]["mode"] == "off"
+
+
+def test_dsm_mail_queue_with_own_texts(ms, clock):
+    dsm_mail_on(alarm="ACHTUNG {name} / {meldung}")
+    cid = ready(ms)
+    run_hours(clock, 13)
+    box = csw.load_state()["outbox"]
+    assert len(box) == 1 and box[0]["text"].startswith("ACHTUNG Anna / ")
+    assert call("get")["mail_stale"]                # niemand holt ab
+    upload(ms, cid)
+    run_hours(clock, 1)
+    assert csw.load_state()["outbox"][1]["text"].startswith("Wieder in Ordnung: Anna")
+
+
+@pytest.mark.parametrize("texts", [{"alarm": "{foo}"}, {"alarm_subject": "a\nb"},
+                                   {"ok_subject": "{meldung}"}, {"ok": "a\x00"}])
+def test_bad_templates(ms, texts):
+    with pytest.raises(ValueError):
+        dsm_mail_on(**texts)
+
+
+def test_render_does_not_expand_values():
+    assert csw.render("{name} {meldung}", {"name": "{meldung}", "meldung": "x"}) == "{meldung} x"
+
+
+@pytest.mark.skipif(not hasattr(socket, "SO_PEERCRED"), reason="nur Linux")
+def test_dsm_mail_handover(ms, monkeypatch, capfdbinary):
+    monkeypatch.setattr(csw, "MAIL_SOCKET", "\0csw-test-%d" % os.getpid())
+    monkeypatch.setattr(csw, "service_uid", os.getuid)
+    assert csw.dsm_mail() == 0                      # Dienst läuft nicht
+    allowed = [False]
+    monkeypatch.setattr(csw, "mail_allowed", lambda uid: uid == os.getuid() and allowed[0])
+    dsm_mail_on()
+    call("test_mail")
+    threading.Thread(target=csw.mail_server, daemon=True).start()
+    deadline = time.monotonic() + 5
+    while csw.MAIL_SOCKET[1:] not in open("/proc/net/unix").read() and time.monotonic() < deadline:
+        pass
+    assert csw.dsm_mail() == 0                      # kein Administrator
+    allowed[0] = True
+    assert csw.dsm_mail() == 1
+    assert "funktioniert".encode() in capfdbinary.readouterr().out
+    while csw.load_state()["outbox"] and time.monotonic() < deadline:
+        pass
+    assert csw.dsm_mail() == 0                      # nur einmal
+    monkeypatch.setattr(csw, "service_uid", lambda: -5)
+    call("test_mail")
+    assert csw.dsm_mail() == 0                      # fremder Dienst am Socket
+
+
+def test_cloud_dirs(ms):
+    assert call("cloud_dirs")["dirs"] == []
+    with pytest.raises(ValueError, match="Freigabe"):
+        call("cloud_dirs", url=TEAM)
+    add(url=TEAM)
+    setup_wizard()
+    site = call("cloud_dirs")["dirs"]
+    assert [d["name"] for d in site] == ["Projekte"]
+    lib = call("cloud_dirs", url=site[0]["url"])["dirs"]
+    assert [d["name"] for d in lib] == ["Dokumente"]
+    top = call("cloud_dirs", url=lib[0]["url"])["dirs"]
+    assert [d["name"] for d in top] == ["Archiv", "NAS"]
+    sub = call("cloud_dirs", url=top[1]["url"])["dirs"]
+    assert [d["name"] for d in sub] == ["Büro & Co", "Fotos"]
+    assert csw.parse_url(sub[0]["url"])["folder"].endswith("/NAS/Büro & Co")
+
+
+def test_library_display_name(ms):
+    """Cloud Sync kennt nur den Anzeigenamen der Bibliothek."""
+    cid = add(url="https://contoso.sharepoint.com/sites/Projekte/Dokumente/NAS")
+    setup_wizard()
+    csw.run_check(cid)
+    upload(ms, cid, TEAM_REF)
+    assert csw.run_check(cid)["status"] == "ok"
 
 
 def test_no_secrets_in_api(ms):

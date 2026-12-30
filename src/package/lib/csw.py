@@ -10,6 +10,8 @@ Nur Standardbibliothek, lauffähig ab Python 3.8 (DSM 7).
 Aufruf:  csw.py daemon   Dienst (wird vom Paket gestartet)
          csw.py status   Störungen ausgeben, Exit-Code 1 bei Störung
          csw.py cleanup  Testdateien löschen (bei der Deinstallation)
+         csw.py dsm-mail Bereite Meldungen ausgeben, Exit-Code 1 falls vorhanden
+                         (Aufgabe im DSM-Aufgabenplaner, DSM verschickt die Ausgabe)
 """
 import contextlib
 import json
@@ -19,6 +21,7 @@ import signal
 import smtplib
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -52,12 +55,25 @@ MAIL_RETRY = 30 * 60
 BOOT_GRACE = 15 * 60         # nach dem NAS-Start Cloud Sync Zeit lassen
 HIDDEN_TRIAL = 2 * 3600      # kommt die versteckte Datei nie an, sichtbar versuchen
 TRANSIENT_LIMIT = 3          # so viele Netzfehler in Folge, bis gemeldet wird
+MAIL_STALE = 3600            # so lange darf die DSM-Aufgabe nichts abholen
+MAIL_SOCKET = "\0" + PKG     # abstrakter Socket, braucht keine Dateirechte
+
+# Vorlagen der Meldungen, in den Einstellungen änderbar
+TEXTS = {
+    "alarm_subject": "Cloud Sync Störung: {name}",
+    "alarm": "Störung: {name} ({ordner})\n{meldung}",
+    "ok_subject": "Cloud Sync wieder in Ordnung: {name}",
+    "ok": "Wieder in Ordnung: {name} ({ordner})",
+}
+FIELDS = ("name", "ordner", "meldung", "upload", "zeit", "nas")
 
 DEFAULT_SETTINGS = {
     "interval_h": 6,
     "tolerance_h": 6,
-    "mail": {"enabled": False, "host": "", "port": 587, "security": "starttls",
+    # mode: off, dsm (DSM-Mailserver über den Aufgabenplaner) oder smtp
+    "mail": {"mode": "off", "host": "", "port": 587, "security": "starttls",
              "user": "", "password": "", "sender": "", "to": ""},
+    "texts": TEXTS,
 }
 
 
@@ -122,7 +138,11 @@ def _save(name, data):
 def load_config():
     cfg = _load("config.json", {})
     settings = dict(DEFAULT_SETTINGS, **cfg.get("settings", {}))
-    settings["mail"] = dict(DEFAULT_SETTINGS["mail"], **settings.get("mail", {}))
+    mail = dict(settings["mail"])
+    if mail.pop("enabled", False):           # bis 0.9.2 gab es nur SMTP
+        mail.setdefault("mode", "smtp")
+    settings["mail"] = dict(DEFAULT_SETTINGS["mail"], **mail)
+    settings["texts"] = dict(TEXTS, **settings["texts"])
     return {"tenants": cfg.get("tenants", []), "checks": cfg.get("checks", []),
             "settings": settings}
 
@@ -313,13 +333,51 @@ def resolve(token, url):
         return {"drive": _json(graph(token, "/sites/%s/drive" % sid))["id"], "folder": ""}
     best = None
     want = t["folder"].lower() + "/"
-    for d in _json(graph(token, "/sites/%s/drives" % sid)).get("value", []):
+    drives = _json(graph(token, "/sites/%s/drives" % sid)).get("value", [])
+    for d in drives:
         root = urllib.parse.unquote(urllib.parse.urlsplit(d["webUrl"]).path).rstrip("/")
         if want.startswith(root.lower() + "/") and (best is None or len(root) > len(best[1])):
             best = (d["id"], root)
     if not best:
+        # Aus Cloud Sync übernommene Adressen enthalten den Anzeigenamen der Bibliothek
+        for d in drives:
+            root = "%s/%s" % (t["site"], d.get("name", ""))
+            if d.get("name") and want.startswith(root.lower() + "/"):
+                best = (d["id"], root)
+    if not best:
         raise CheckError("Zur Adresse wurde keine Dokumentbibliothek gefunden.")
     return {"drive": best[0], "folder": t["folder"][len(best[1]):].strip("/")}
+
+
+def cloud_dirs(cfg, url, tokens=None):
+    """Ordner unter einer Adresse, ohne Adresse die freigegebenen Sites."""
+    if not url:
+        refs = sorted({r for t in cfg["tenants"] for r in t.get("sites", [])})
+        return [{"name": r.split("/")[-1] if "/" in r else r,
+                 "url": "https://" + urllib.parse.quote(r.replace(":", "", 1))} for r in refs]
+    tenant = tenant_for(cfg, {"url": url})
+    if not tenant:
+        raise CheckError("Für diese Site fehlt die Freigabe. Bitte den Assistenten ausführen.")
+    token = get_token(tenant)
+    target = parse_url(url)
+    if not target["folder"]:
+        site = _json(graph(token, "/sites/" + urllib.parse.quote(site_ref(target), safe=":/")))
+        path = "/sites/%s/drives?$select=name,webUrl" % urllib.parse.quote(site["id"], safe=",")
+    else:
+        dest = resolve(token, url)
+        path = "/drives/%s/root%s/children?$select=name,webUrl,folder&$top=200" % (
+            urllib.parse.quote(dest["drive"], safe="!"),
+            ":/%s:" % urllib.parse.quote(dest["folder"]) if dest["folder"] else "")
+    found = []
+    for _ in range(25):                      # höchstens 5000 Einträge
+        page = _json(graph(token, path))
+        found += [{"name": i["name"], "url": i["webUrl"]} for i in page.get("value", [])
+                  if not target["folder"] or "folder" in i]
+        link = page.get("@odata.nextLink", "")
+        if not link.startswith(GRAPH + "/"):
+            break
+        path = link[len(GRAPH):]
+    return sorted(found, key=lambda i: i["name"].lower())
 
 
 def file_name(check):
@@ -529,6 +587,92 @@ def send_mail(mail, subject, body):
         smtp.send_message(msg)
 
 
+def render(template, values):
+    """Platzhalter einsetzen; eingesetzte Werte werden nicht nochmals ersetzt."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), template)
+
+
+def queue_mail(text):
+    """Meldung für die DSM-Aufgabe bereitlegen."""
+    with locked():
+        st = load_state()
+        st["outbox"] = (st.get("outbox", []) + [{"ts": time.time(), "text": text}])[-20:]
+        save_state(st)
+
+
+def mail_allowed(uid):
+    """Nur root und DSM-Administratoren dürfen Meldungen abholen."""
+    import grp
+    import pwd
+    if uid == 0:
+        return True
+    try:
+        return pwd.getpwuid(uid).pw_name in grp.getgrnam("administrators").gr_mem
+    except KeyError:
+        return False
+
+
+def peer_uid(conn):
+    return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+
+
+def hand_over(conn):
+    """Meldungen an die DSM-Aufgabe übergeben, gelöscht wird erst nach der Quittung."""
+    conn.settimeout(10)
+    if not mail_allowed(peer_uid(conn)):
+        return
+    with locked():
+        st = load_state()
+        st["mail_pull"] = int(time.time())
+        box = st.get("outbox", [])
+        save_state(st)
+    conn.sendall("\n\n".join(m["text"] for m in box).encode("utf-8"))
+    conn.shutdown(socket.SHUT_WR)
+    if box and conn.recv(2) == b"ok":
+        with locked():
+            st = load_state()
+            st["outbox"] = [m for m in st.get("outbox", []) if m not in box]
+            save_state(st)
+
+
+def mail_server():
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(MAIL_SOCKET)
+    server.listen(4)
+    while True:
+        conn, _ = server.accept()
+        with conn:
+            try:
+                hand_over(conn)
+            except Exception as e:  # ein gestörter Abruf darf die Annahme nicht beenden
+                log("Übergabe an die DSM-Aufgabe fehlgeschlagen: %r" % e)
+
+
+def service_uid():
+    import pwd
+    return pwd.getpwnam(PKG).pw_uid
+
+
+def dsm_mail():
+    """Läuft in der DSM-Aufgabe. Exit-Code 1 löst dort den Mailversand aus."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(20)
+        try:
+            conn.connect(MAIL_SOCKET)
+            if peer_uid(conn) != service_uid():
+                return 0
+        except (OSError, KeyError):
+            return 0                         # Paket gestoppt oder entfernt
+        with conn.makefile("rb") as f:
+            text = f.read()
+        if not text:
+            return 0
+        sys.stdout.buffer.write(text + b"\n")
+        sys.stdout.buffer.flush()
+        conn.sendall(b"ok")
+    return 1
+
+
 def desktop(key, text):
     if not os.path.exists(NOTIFY_BIN):
         return
@@ -571,26 +715,25 @@ def notify():
             first = first or not st.get("alert_try")
     if not bad and not good:
         return
-    lines = []
-    for title, group in (("Störung", bad), ("Wieder in Ordnung", good)):
-        if group:
-            lines.append(title + ":")
-            for c, st in group:
-                lines.append("- %s (%s)" % (c["name"], c["info"]))
-                if st.get("message"):
-                    lines.append("  " + st["message"])
-            lines.append("")
+    texts = cfg["settings"]["texts"]
+    common = {"zeit": fmt(now), "nas": socket.gethostname()}
+    parts = [render(texts[key], dict(common, name=c["name"], ordner=c["info"],
+                                     meldung=st.get("message", ""), upload=fmt(st.get("cloud_ts"))))
+             for key, group in (("alarm", bad), ("ok", good)) for c, st in group]
+    body = "\n\n".join(p.strip() for p in parts)
     if first:
         if bad:
             desktop("alarm", ", ".join(c["name"] for c, _ in bad))
         if good:
             desktop("ok", ", ".join(c["name"] for c, _ in good))
     error = ""
-    if cfg["settings"]["mail"]["enabled"]:
-        subject = ("Cloud Sync Störung: " if bad else "Cloud Sync wieder in Ordnung: ") + \
-            ", ".join(c["name"] for c, _ in (bad or good))
+    if cfg["settings"]["mail"]["mode"] == "dsm":
+        queue_mail(body)
+    elif cfg["settings"]["mail"]["mode"] == "smtp":
+        subject = render(texts["alarm_subject" if bad else "ok_subject"],
+                         dict(common, name=", ".join(c["name"] for c, _ in (bad or good))))
         try:
-            send_mail(cfg["settings"]["mail"], subject[:180], "\n".join(lines))
+            send_mail(cfg["settings"]["mail"], subject[:180], body)
         except Exception as e:  # SMTP wirft sehr unterschiedliche Fehler
             error = "Mailversand fehlgeschlagen: %s" % e
             log(error)
@@ -642,6 +785,8 @@ def daemon():
             sys.exit("Der Dienst läuft bereits.")
     import wizard
     threading.Thread(target=wizard.loop, daemon=True).start()
+    if hasattr(socket, "SO_PEERCRED"):
+        threading.Thread(target=mail_server, daemon=True).start()
     log("Dienst gestartet")
     while True:
         try:
@@ -691,6 +836,8 @@ if __name__ == "__main__":
         daemon()
     elif sys.argv[1:] == ["status"]:
         sys.exit(status())
+    elif sys.argv[1:] == ["dsm-mail"]:
+        sys.exit(dsm_mail())
     elif sys.argv[1:] == ["cleanup"]:
         for item in load_config()["checks"]:
             remove_local(item)

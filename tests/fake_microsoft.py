@@ -28,6 +28,7 @@ class Microsoft:
         self.max_secret_days = 9999
         self.lag = 0            # so viele App-Anmeldungen scheitern (Replikation)
         self.down = False
+        self.folders = {"": ["NAS", "Archiv"], "NAS": ["Büro & Co", "Fotos"]}
         self.fail_grant = None
         self.log = []
         self.n = 0
@@ -77,9 +78,13 @@ class Microsoft:
         admin = token == "admin"
         app_id = token[4:] if token.startswith("app:") else None
         roles = self.roles.get(app_id, set())
+        query = path.partition("?")[2]
         path = path.split("?")[0]
         if path.startswith("/sites"):
             return self.sites(method, path, body, app_id, roles)
+        m = re.match(r"^/drives/(.+?)/root(?::/(.+):)?/children$", path)
+        if m:
+            return self.children(m[1], m[2] or "", query, app_id)
         if path.startswith("/drives/"):
             m = re.match(r"^/drives/(.+?)/root:/(.+):/content$", path)
             if app_id not in self.grants.get(m[1], ()):
@@ -128,6 +133,22 @@ class Microsoft:
             return 204, b""
         raise AssertionError("Unbekannter Aufruf: %s %s" % (method, path))
 
+    def children(self, ref, folder, query, app_id):
+        """Je Seite ein Eintrag, damit das Blättern geprüft wird."""
+        if app_id not in self.grants.get(ref, ()):
+            return 403, {"error": {"message": "accessDenied"}}
+        base = "https://%s%s" % (ref.split(":")[0], urllib.parse.quote(
+            "/".join(p for p in (SITES[ref], folder) if p)))
+        items = [{"name": n, "webUrl": base + "/" + urllib.parse.quote(n), "folder": {}}
+                 for n in self.folders.get(folder, [])] + [{"name": "x.txt", "webUrl": base}]
+        m = re.search(r"skip=(\d+)", query)
+        i = int(m[1]) if m else 0
+        page = {"value": items[i:i + 1]}
+        if i + 1 < len(items):
+            page["@odata.nextLink"] = "https://graph.microsoft.com/v1.0/drives/%s/root%s/children?skip=%d" % (
+                urllib.parse.quote(ref), ":/%s:" % urllib.parse.quote(folder) if folder else "", i + 1)
+        return 200, page
+
     def add_password(self, app, body):
         import calendar
         import time
@@ -163,6 +184,6 @@ class Microsoft:
             self.grants.setdefault(ref, set()).add(
                 body["grantedToIdentities"][0]["application"]["id"])
             return 201, {}
-        drive = {"id": ref, "webUrl": "https://%s%s" % (
+        drive = {"id": ref, "name": "Dokumente", "webUrl": "https://%s%s" % (
             ref.split(":")[0], urllib.parse.quote(SITES[ref]))}
         return 200, drive if sub == "/drive" else {"value": [drive]}

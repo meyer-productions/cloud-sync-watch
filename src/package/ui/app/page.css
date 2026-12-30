@@ -31,7 +31,7 @@ main { max-width: 900px; margin: 0 auto; padding: 20px; }
 .error { color: var(--red); margin: 0; }
 .error:empty { display: none; }
 
-button, input, select {
+button, input, select, textarea {
   font: inherit; color: var(--text); background: var(--input);
   border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px;
 }
@@ -65,7 +65,7 @@ button.danger { color: var(--red); }
 
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 label { display: block; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
-label input, label select { display: block; width: 100%; margin-top: 4px; font-size: 14px; }
+label input, label select, label textarea { display: block; width: 100%; margin-top: 4px; font-size: 14px; }
 label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin-bottom: 4px; }
 label.check input { width: auto; margin: 0; }
 fieldset {
@@ -74,6 +74,18 @@ fieldset {
 }
 legend { float: left; grid-column: 1 / -1; font-weight: 600; margin-bottom: 8px; padding: 0; }
 .wide { grid-column: 1 / -1; }
+fieldset .actions { margin-top: 0; }
+.bar .actions { margin: 0; }
+textarea { resize: vertical; }
+label[for] { margin-bottom: 4px; }
+.pick { display: flex; gap: 8px; margin-bottom: 12px; }
+.pick input { flex: 1; min-width: 0; }
+#folder-list { height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px; margin: 8px 0; }
+#folder-list button { display: block; width: 100%; text-align: left; border-color: transparent; background: none; overflow: hidden; text-overflow: ellipsis; }
+#folder-list button:hover { background: var(--input); }
+#folder-list p { padding: 8px 12px; margin: 0; }
+.job { border-top: 1px solid var(--border); padding: 12px 0; }
+.job label { margin: 6px 0 0; }
 
 dialog {
   width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; color: var(--text);

@@ -10,6 +10,7 @@ import urllib.parse
 import csw
 import wizard
 
+USER = ""                    # angemeldeter DSM-Benutzer des laufenden Aufrufs
 AUTHENTICATE = "/usr/syno/synoman/webman/modules/authenticate.cgi"
 
 
@@ -48,6 +49,20 @@ def text(d, key, label, required=True, limit=500):
     if len(v) > limit or re.search(r"[\x00-\x1f\x7f]", v):
         raise ValueError("%s ist ungültig." % label)
     return v
+
+
+def template(d, key, label):
+    """Meldungsvorlage, mehrzeilig. Leer heisst Standardtext."""
+    v = d.get(key, "")
+    v = v.replace("\r\n", "\n").strip() if isinstance(v, str) else ""
+    if len(v) > 2000 or re.search(r"[\x00-\x09\x0b-\x1f\x7f]", v) or \
+            (key.endswith("_subject") and "\n" in v):
+        raise ValueError("%s ist ungültig." % label)
+    known = ("name", "zeit", "nas") if key.endswith("_subject") else csw.FIELDS
+    for name in re.findall(r"\{(\w+)\}", v):
+        if name not in known:
+            raise ValueError("%s: Der Platzhalter {%s} ist hier nicht möglich." % (label, name))
+    return v or csw.TEXTS[key]
 
 
 def number(d, key, label, low, high):
@@ -91,7 +106,9 @@ def get(_):
     return {"checks": checks, "tenants": tenants,
             "settings": dict(cfg["settings"], mail=mail),
             "service": csw.service_alive(), "mail_error": st.get("mail_error", ""),
-            "pkg_user": csw.PKG}
+            "mail_stale": mail["mode"] == "dsm" and
+            csw.time.time() - st.get("mail_pull", 0) > csw.MAIL_STALE,
+            "default_texts": csw.TEXTS, "pkg_user": csw.PKG, "user": USER}
 
 
 def delete_tenant(d):
@@ -176,7 +193,7 @@ def check(d):
 
 
 def _mail(d, old):
-    m = {"enabled": bool(d.get("enabled")),
+    m = {"mode": d.get("mode"),
          "host": text(d, "host", "Der SMTP-Server", required=False),
          "port": number(d, "port", "Der Port", 1, 65535),
          "security": d.get("security"),
@@ -184,33 +201,52 @@ def _mail(d, old):
          "password": text(d, "password", "Das Passwort", required=False) or old["password"],
          "sender": text(d, "sender", "Der Absender", required=False),
          "to": text(d, "to", "Der Empfänger", required=False)}
+    if m["mode"] not in ("off", "dsm", "smtp"):
+        raise ValueError("Der Versandweg ist ungültig.")
+    if m["mode"] == "dsm" and not re.match(r"^[^@\s,;]+@[^@\s,;]+$", m["to"]):
+        raise ValueError("Für den Versand über DSM braucht es genau eine Empfängeradresse.")
     if m["security"] not in ("starttls", "ssl", "none"):
         raise ValueError("Die Verschlüsselung ist ungültig.")
     if m["security"] == "none" and m["user"]:
         raise ValueError("Anmeldung nur mit Verschlüsselung (STARTTLS oder SSL/TLS).")
-    if m["enabled"] and not (m["host"] and m["to"] and (m["sender"] or m["user"])):
+    if m["mode"] == "smtp" and not (m["host"] and m["to"] and (m["sender"] or m["user"])):
         raise ValueError("Für den Mailversand braucht es Server, Absender und Empfänger.")
     return m
 
 
 def save_settings(d):
+    texts = d.get("texts") if isinstance(d.get("texts"), dict) else {}
+    labels = {"alarm_subject": "Der Betreff bei Störung", "alarm": "Der Text bei Störung",
+              "ok_subject": "Der Betreff bei Entwarnung", "ok": "Der Text bei Entwarnung"}
     with csw.locked():
         cfg = csw.load_config()
+        before = cfg["settings"]["mail"]["mode"]
         cfg["settings"] = {
             "interval_h": number(d, "interval_h", "Das Intervall", 1, 168),
             "tolerance_h": number(d, "tolerance_h", "Die Toleranz", 1, 336),
-            "mail": _mail(d.get("mail") or {}, cfg["settings"]["mail"])}
+            "mail": _mail(d.get("mail") or {}, cfg["settings"]["mail"]),
+            "texts": {k: template(texts, k, label) for k, label in labels.items()}}
         csw.save_config(cfg)
+        mode = cfg["settings"]["mail"]["mode"]
+        if mode != before:
+            st = csw.load_state()
+            st["outbox"] = []
+            st["mail_error"] = ""
+            st["mail_pull"] = int(csw.time.time())      # der Aufgabe Zeit für den ersten Abruf lassen
+            csw.save_state(st)
 
 
 def test_mail(_):
     mail = csw.load_config()["settings"]["mail"]
     csw.desktop("test", "")
-    if not mail["enabled"]:
+    body = "Der Mailversand von Cloud Sync Watch funktioniert."
+    if mail["mode"] == "off":
         return {"message": "Desktop-Meldung ausgelöst. Der Mailversand ist nicht aktiviert."}
+    if mail["mode"] == "dsm":
+        csw.queue_mail(body)
+        return {"message": "Testmeldung an DSM übergeben, Desktop-Meldung ausgelöst."}
     try:
-        csw.send_mail(mail, "Cloud Sync Watch: Testmeldung",
-                      "Der Mailversand von Cloud Sync Watch funktioniert.")
+        csw.send_mail(mail, "Cloud Sync Watch: Testmeldung", body)
     except Exception as e:
         raise ValueError("Mailversand fehlgeschlagen: %s" % e)
     return {"message": "Testmail an %s gesendet, Desktop-Meldung ausgelöst." % mail["to"]}
@@ -234,9 +270,14 @@ def dirs(d):
     return {"dirs": [f for f in full if f.lower().startswith(prefix.lower())][:100]}
 
 
+def cloud_dirs(d):
+    url = text(d, "url", "Die Cloud-Adresse", required=False, limit=3000)
+    return {"dirs": csw.cloud_dirs(csw.load_config(), url)}
+
+
 ACTIONS = {f.__name__: f for f in (
     get, delete_tenant, wizard_start, wizard_status, wizard_code, wizard_cancel,
-    save_check, delete_check, check, save_settings, test_mail, dirs)}
+    save_check, delete_check, check, save_settings, test_mail, dirs, cloud_dirs)}
 
 
 def handle(raw):
@@ -265,6 +306,7 @@ def respond(code, payload):
 
 
 def main():
+    global USER
     os.umask(0o077)
     # JSON als Content-Type erzwingt bei fremden Seiten einen CORS-Preflight
     if os.environ.get("REQUEST_METHOD") != "POST" or \
@@ -275,6 +317,7 @@ def main():
         return respond(401, {"ok": False, "error": "Nicht angemeldet. Bitte DSM neu laden."})
     if not is_admin(user):
         return respond(403, {"ok": False, "error": "Nur für DSM-Administratoren."})
+    USER = user
     length = int(os.environ.get("CONTENT_LENGTH") or 0)
     if length > 100000:
         return respond(413, {"ok": False, "error": "Anfrage zu gross."})

@@ -34,6 +34,9 @@ Toleranz sind einstellbar.
 ## Funktionen
 
 - **Mehrere Personen und Sites:** beliebig viele OneDrives und SharePoint-Bibliotheken
+- **Aus Cloud Sync übernehmen:** liest vorhandene Aufträge ein und schlägt die Cloud-Adresse vor
+- **Ordner auswählen:** auf dem NAS und in freigegebenen Sites durchklicken
+- **E-Mail über DSM** oder einen eigenen Mailserver, mit änderbaren Texten
 - **Assistent für Microsoft 365:** legt die App-Registrierung an und erneuert sie, ohne Handarbeit in Entra ID
 - **Nur die nötigen Rechte:** `Sites.Selected`, lesend, nur auf die überwachten Sites
 - **Ablaufwarnung:** meldet sich 30 Tage, bevor das Secret abläuft
@@ -62,14 +65,18 @@ Ohne Paketquelle: `CloudSyncWatch-<version>.spk` von der [Release-Seite](../../r
 ## Einrichtung
 
 1. **Cloud Sync Watch** im DSM-Hauptmenü öffnen.
-2. Pro Person oder Site **Hinzufügen**: Bezeichnung, lokaler Ordner und die Adresse **desselben** Ordners in
-   der Cloud. Dazu den Ordner in OneDrive oder SharePoint im Browser öffnen und die Adresszeile kopieren.
+2. **Aus Cloud Sync übernehmen** und die vorgeschlagenen Cloud-Adressen prüfen. Cloud Sync liefert nur Anzeigenamen,
+   der Vorschlag kann deshalb abweichen. Oder von Hand **Hinzufügen**: lokaler Ordner und die Adresse **desselben**
+   Ordners in der Cloud (Adresszeile des Browsers, kein Freigabelink).
 3. **Mit Microsoft verbinden**, den Code auf der Microsoft-Seite eingeben und anmelden. Den Rest erledigt der Assistent.
-4. Unter **Einstellungen** den Mailserver eintragen und testen.
+   Danach lassen sich die Ordner dieser Sites auch in der App auswählen.
+4. Unter **Einstellungen** den Mailversand wählen und testen. «Über DSM» braucht einen eingerichteten Mailserver unter
+   **Systemsteuerung > Benachrichtigung** und legt eine Aufgabe im Aufgabenplaner an, die unter deinem DSM-Konto läuft.
+   Die E-Mails kommen damit bis zu 15 Minuten verzögert, den Betreff legt DSM fest.
 
 <p align="center">
   <img src="docs/screenshots/wizard-dark.png" alt="Assistent mit Anmeldecode" width="48%">
-  <img src="docs/screenshots/edit-dark.png" alt="Überwachung bearbeiten" width="48%">
+  <img src="docs/screenshots/import-dark.png" alt="Aufträge aus Cloud Sync übernehmen" width="48%">
 </p>
 
 Kommt später eine Person oder Site dazu, erscheint «Freigabe fehlt». Dann den Assistenten nochmals starten.
@@ -88,8 +95,8 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
 
 - **Update:** Mit eingetragener Paketquelle zeigt das Paket-Zentrum neue Versionen selbst an, sonst die neue `.spk`
   manuell installieren. Einstellungen bleiben erhalten.
-- **Deinstallation:** löscht die Prüfdateien auf dem NAS. Die App «NAS Cloud Sync Watch» in Entra ID von
-  Hand löschen.
+- **Deinstallation:** löscht die Prüfdateien auf dem NAS. Von Hand löschen: die App «NAS Cloud Sync Watch» in
+  Entra ID und, falls vorhanden, die Aufgabe «Cloud Sync Watch: E-Mail» im DSM-Aufgabenplaner.
 
 ## Sicherheit
 
@@ -98,7 +105,10 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
   Schluss, auch bei einem Fehler. Misslingt das Löschen, steht es im Protokoll des Assistenten.
 - Secret und Mailpasswort liegen im Klartext in einer Datei, die nur der Paketbenutzer und root lesen können.
   Die Oberfläche gibt sie nie aus.
-- Das Paket läuft ohne root-Rechte und verbindet sich nur mit Microsoft und dem eingetragenen Mailserver.
+- Das Paket läuft ohne root-Rechte und verbindet sich nur mit Microsoft und einem eigens eingetragenen
+  Mailserver.
+- Ordnerauswahl, Cloud-Sync-Aufträge und Aufgabenplaner nutzt die Oberfläche mit der DSM-Anmeldung des Administrators.
+  Zugangsdaten von Cloud Sync liest sie nicht.
 
 ## Entwicklung
 

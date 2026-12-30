@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 – 30.12.2026
+
+- E-Mails über den Mailserver von DSM, ein eigener Mailserver bleibt möglich
+- Texte der E-Mails in den Einstellungen änderbar
+- Lokale Ordner und Cloud-Ordner auswählen statt Pfade eintippen
+- Vorhandene Aufträge aus Cloud Sync übernehmen
+
 ## 0.9.2 – 30.12.2026
 
 - Behoben: Nach dem Start der App verschwand das DSM-Hintergrundbild und die DSM-Oberfläche wurde verändert

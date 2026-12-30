@@ -22,7 +22,8 @@
   <div id="banners"></div>
 
   <section id="tab-checks">
-    <div class="bar"><h2>Überwachungen</h2><button class="primary" id="add">Hinzufügen</button></div>
+    <div class="bar"><h2>Überwachungen</h2><div class="actions">
+      <button id="import">Aus Cloud Sync übernehmen</button><button class="primary" id="add">Hinzufügen</button></div></div>
     <div id="checks"></div>
   </section>
 
@@ -43,18 +44,34 @@
       </fieldset>
       <fieldset>
         <legend>E-Mail</legend>
-        <p class="muted wide">Eine DSM-Desktop-Meldung kommt immer. Der Mailserver muss hier eigens
-          eingetragen werden, die DSM-Mailvorlagen stehen Drittpaketen nicht offen.</p>
-        <label class="check wide"><input name="enabled" type="checkbox">Störungen per E-Mail melden</label>
-        <label>SMTP-Server<input name="host" autocomplete="off"></label>
-        <label>Port<input name="port" type="number" min="1" max="65535" required></label>
-        <label>Verschlüsselung<select name="security">
+        <label class="wide">Versand<select name="mode">
+          <option value="off">Keine E-Mail, nur Desktop-Meldung</option>
+          <option value="dsm">Über DSM (Mailserver aus der Systemsteuerung)</option>
+          <option value="smtp">Über einen eigenen Mailserver</option>
+        </select></label>
+        <p class="muted wide" data-mode="dsm">DSM verschickt die Meldungen über die Aufgabe «Cloud Sync Watch: E-Mail» im
+          Aufgabenplaner, spätestens nach 15 Minuten. Sie wird beim Speichern angelegt und läuft unter deinem
+          DSM-Konto. Der Mailserver muss unter Systemsteuerung &gt; Benachrichtigung eingerichtet sein.
+          Den Betreff legt DSM fest.</p>
+        <label data-mode="smtp">SMTP-Server<input name="host" autocomplete="off"></label>
+        <label data-mode="smtp">Port<input name="port" type="number" min="1" max="65535" required></label>
+        <label data-mode="smtp">Verschlüsselung<select name="security">
           <option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">Keine</option>
         </select></label>
-        <label>Absender<input name="sender" autocomplete="off"></label>
-        <label>Benutzername<input name="user" autocomplete="off"></label>
-        <label>Passwort<input name="password" type="password" autocomplete="new-password"></label>
-        <label class="wide">Empfänger (mehrere mit Komma)<input name="to" autocomplete="off"></label>
+        <label data-mode="smtp">Absender<input name="sender" autocomplete="off"></label>
+        <label data-mode="smtp">Benutzername<input name="user" autocomplete="off"></label>
+        <label data-mode="smtp">Passwort<input name="password" type="password" autocomplete="new-password"></label>
+        <label class="wide" data-mode="dsm smtp"><span id="to-label"></span><input name="to" autocomplete="off"></label>
+      </fieldset>
+      <fieldset data-mode="dsm smtp">
+        <legend>Texte der E-Mails</legend>
+        <p class="muted wide">Platzhalter: {name}, {ordner}, {meldung}, {upload} (letzter Upload), {zeit}, {nas}.
+          Im Betreff gehen {name}, {zeit} und {nas}. Ein leeres Feld setzt den Standardtext ein.</p>
+        <label class="wide" data-mode="smtp">Betreff bei Störung<input name="alarm_subject" maxlength="200"></label>
+        <label class="wide">Text bei Störung<textarea name="alarm" rows="3" maxlength="2000"></textarea></label>
+        <label class="wide" data-mode="smtp">Betreff bei Entwarnung<input name="ok_subject" maxlength="200"></label>
+        <label class="wide">Text bei Entwarnung<textarea name="ok" rows="3" maxlength="2000"></textarea></label>
+        <div class="actions wide"><button type="button" id="default-texts">Standardtexte einsetzen</button></div>
       </fieldset>
       <div class="actions"><button type="button" id="test-mail">Speichern und testen</button><button class="primary">Speichern</button></div>
     </form>
@@ -65,11 +82,12 @@
   <form id="check-form">
     <h2>Überwachung</h2>
     <label>Bezeichnung (Person oder Site)<input name="name" maxlength="80" required placeholder="z. B. OneDrive Anna"></label>
-    <label>Lokaler Ordner auf dem NAS<input name="local" list="dirs" required autocomplete="off" placeholder="/volume1/…"></label>
+    <label for="local">Lokaler Ordner auf dem NAS</label>
+    <div class="pick"><input id="local" name="local" list="dirs" required autocomplete="off" placeholder="/volume1/…"><button type="button" id="pick-local">Auswählen</button></div>
     <datalist id="dirs"></datalist>
-    <label>Derselbe Ordner in der Cloud<input name="url" required autocomplete="off" placeholder="https://firma-my.sharepoint.com/…"></label>
-    <p class="muted">Den Zielordner in OneDrive oder SharePoint im Browser öffnen und die Adresse aus der
-      Adresszeile kopieren. Kein Freigabelink.</p>
+    <label for="url">Derselbe Ordner in der Cloud</label>
+    <div class="pick"><input id="url" name="url" required autocomplete="off" placeholder="https://firma-my.sharepoint.com/…"><button type="button" id="pick-cloud">Auswählen</button></div>
+    <p class="muted" id="url-hint"></p>
     <label class="check"><input name="hidden" type="checkbox">Prüfdatei verstecken</label>
     <p class="muted">Auf dem NAS und im Windows-Explorer ist sie dann ausgeblendet, in OneDrive und SharePoint
       im Browser bleibt sie sichtbar. Tipp: einen unauffälligen Unterordner wählen.</p>
@@ -77,6 +95,21 @@
     <p class="error" role="alert"></p>
     <div class="actions"><button type="button" data-close>Abbrechen</button><button class="primary">Speichern</button></div>
   </form>
+</dialog>
+
+<dialog id="import-dialog">
+  <h2>Aus Cloud Sync übernehmen</h2>
+  <div id="import-list"></div>
+  <p class="error" role="alert"></p>
+  <div class="actions"><button type="button" data-close>Abbrechen</button><button class="primary" id="import-save">Übernehmen</button></div>
+</dialog>
+
+<dialog id="folder-dialog">
+  <h2 id="folder-title"></h2>
+  <p class="meta" id="folder-path"></p>
+  <div id="folder-list"></div>
+  <p class="error" role="alert"></p>
+  <div class="actions"><button type="button" data-close>Abbrechen</button><button class="primary" id="folder-choose">Diesen Ordner wählen</button></div>
 </dialog>
 
 <dialog id="wizard-dialog">

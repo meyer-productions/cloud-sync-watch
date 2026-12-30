@@ -4,7 +4,7 @@ Python-Standardbibliothek und JavaScript ohne Abhängigkeiten.
 
 | Pfad | Zweck |
 |---|---|
-| `src/package/lib/csw.py` | Konfiguration, Graph, Prüfung, Meldungen, Dienst (`daemon`, `status`, `cleanup`) |
+| `src/package/lib/csw.py` | Konfiguration, Graph, Prüfung, Meldungen, Dienst (`daemon`, `status`, `cleanup`, `dsm-mail`) |
 | `src/package/lib/wizard.py` | Assistent: Anmeldung, App-Registrierung, Freigaben |
 | `src/package/lib/api.py` | JSON-API der Oberfläche |
 | `src/package/ui/` | DSM-Fenster (`CloudSyncWatch.js`), Oberfläche im iframe, `api.cgi` |
@@ -39,6 +39,29 @@ Kurze Netzunterbrüche lösen keinen Alarm aus.
 DSM schützt CGI-Dateien von Paketen nicht selbst. `api.py` fragt deshalb bei jedem Aufruf
 `authenticate.cgi` und lässt nur Mitglieder von `administrators` zu. Angenommen wird nur POST mit JSON,
 der SynoToken kommt aus dem DSM-Fenster.
+
+## Aufrufe an DSM
+
+`app.js` ruft `/webapi/entry.cgi` mit der Sitzung des Administrators auf, das Paket selbst hat diese Rechte nicht:
+
+- `SYNO.FileStation.List`: Ordnerauswahl und echte Pfade (`real_path`)
+- `SYNO.CloudSync` (`list_conn`, `get_property`, `list_sess`): vorhandene Aufträge. Die Schnittstelle ist nicht
+  dokumentiert und kann sich mit einem Update ändern, darum bleibt die Eingabe von Hand immer möglich.
+- `SYNO.Core.TaskScheduler`: Aufgabe für den Mailversand, ebenfalls nicht dokumentiert
+
+Cloud-Ordner listet dagegen `api.py` über Graph auf, sichtbar sind nur Sites mit Freigabe.
+
+## Mailversand über DSM
+
+Drittpakete dürfen die DSM-Mailvorlagen nicht verwenden. DSM verschickt aber die Ausgabe einer Aufgabe, wenn sie mit
+Fehlercode endet. Die Aufgabe ruft alle 15 Minuten `csw.py dsm-mail` auf:
+
+1. Der Dienst legt Meldungen in `state.json` bereit (`outbox`, höchstens 20).
+2. `dsm-mail` holt sie über einen abstrakten Unix-Socket ab und gibt sie aus. Der Dienst übergibt nur an root und
+   Mitglieder von `administrators`, die Aufgabe prüft umgekehrt, ob sie mit dem Paketbenutzer spricht.
+3. Nach der Quittung löscht der Dienst die Meldungen, die Aufgabe endet mit 1. Ohne Meldung endet sie mit 0.
+
+Holt eine Stunde lang niemand etwas ab, warnt die Oberfläche.
 
 ## Status per Kommandozeile
 
