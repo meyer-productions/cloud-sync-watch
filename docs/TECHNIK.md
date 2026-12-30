@@ -7,7 +7,7 @@ Python-Standardbibliothek und JavaScript ohne Abhängigkeiten.
 | `src/package/lib/csw.py` | Konfiguration, Graph, Prüfung, Meldungen, Dienst (`daemon`, `status`, `cleanup`, `dsm-mail`) |
 | `src/package/lib/wizard.py` | Assistent: Anmeldung, App-Registrierung, Freigaben |
 | `src/package/lib/api.py` | JSON-API der Oberfläche |
-| `src/package/ui/` | DSM-Fenster (`CloudSyncWatch.js`), Oberfläche im iframe, `api.cgi` |
+| `src/package/ui/` | DSM-Fenster (`window.js`), Oberfläche im iframe, `api.cgi` |
 | `src/scripts/`, `src/conf/`, `src/INFO.in` | Paketrahmen für DSM 7 |
 | `tests/fake_microsoft.py` | Attrappe für Entra ID und Graph, auch für den Demo-Server |
 
@@ -31,7 +31,7 @@ Kurze Netzunterbrüche lösen keinen Alarm aus.
 
 ## Oberfläche
 
-`CloudSyncWatch.js` öffnet ein DSM-Fenster mit `index.html` als iframe. Das Stylesheet liegt absichtlich unter
+`window.js` öffnet ein DSM-Fenster mit `index.html` als iframe. Das Stylesheet liegt absichtlich unter
 `ui/app/page.css`: Eine `ui/style.css` lädt DSM in den ganzen Desktop, ihre Regeln verändern dann DSM selbst.
 
 ## Anmeldung an der Oberfläche

@@ -440,7 +440,7 @@ def test_package():
             page = pkg.extractfile("ui/index.html").read().decode("utf-8")
             assert 'href="app/page.css?v=%s"' % version in page and 'src="app.js?v=%s"' % version in page
             assert "@VERSION@" not in page
-            assert b'index.html?t=" + Date.now()' in pkg.extractfile("ui/CloudSyncWatch.js").read()
+            assert b'index.html?t=" + Date.now()' in pkg.extractfile("ui/window.js").read()
             assert all(m.mtime > 1700000000 for m in pkg.getmembers())
             assert "ui/images/icon_256.png" in inner and "lib/wizard.py" in inner
 

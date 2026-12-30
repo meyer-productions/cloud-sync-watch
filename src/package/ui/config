@@ -1,5 +1,5 @@
 {
-    "CloudSyncWatch.js": {
+    "window.js": {
         "SYNO.SDS.CloudSyncWatch.Instance": {
             "type": "app",
             "title": "Cloud Sync Watch",

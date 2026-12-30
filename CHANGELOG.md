@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2 – 30.12.2026
+
+- Behoben: «Aus Cloud Sync übernehmen» blieb stehen, wenn ein Aufruf keine Antwort bekam
+- Behoben: Browser mit einer alten Kopie im Cache laden das App-Fenster jetzt neu
+
 ## 0.10.1 – 30.12.2026
 
 - Behoben: Nach einem Update zeigte der Browser weiterhin die alte Oberfläche aus dem Cache

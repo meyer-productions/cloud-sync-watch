@@ -47,23 +47,28 @@ async function api(action, body = {}) {
 }
 
 /* DSM-eigene Schnittstelle, läuft mit der Anmeldung des Administrators */
-async function dsm(name, version, method, params = {}) {
+async function dsm(name, version, method, params = {}, seconds = 20) {
   const body = new URLSearchParams({ api: name, version, method });
   for (const [key, value] of Object.entries(params)) body.set(key, JSON.stringify(value));
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), seconds * 1000);
   let json;
   try {
     const res = await fetch("/webapi/entry.cgi", {
-      method: "POST", headers: { "X-SYNO-TOKEN": synoToken() }, body,
+      method: "POST", headers: { "X-SYNO-TOKEN": synoToken() }, body, signal: abort.signal,
     });
     json = await res.json();
   } catch {
-    throw new Error("DSM antwortet nicht.");
+    throw new Error(abort.signal.aborted ? `DSM antwortet nicht innert ${seconds} Sekunden (${name} ${method}).`
+      : `Keine gültige Antwort von DSM (${name} ${method}).`);
+  } finally {
+    clearTimeout(timer);
   }
   if (json.success) return json.data || {};
   const code = json.error?.code;
   const error = new Error(code === 105 ? "Dein DSM-Konto hat dafür keine Berechtigung."
     : [106, 107, 119].includes(code) ? "Die DSM-Anmeldung ist abgelaufen. Bitte DSM neu laden."
-      : `DSM meldet Fehler ${code} (${name}).`);
+      : `DSM meldet Fehler ${code} (${name} ${method}).`);
   error.code = code;
   throw error;
 }
@@ -286,7 +291,7 @@ function suggestUrl(type, prop, resource, remote) {
   return [`https://${host}`, base, encodePath(remote || "")].filter(Boolean).join("/");
 }
 
-async function cloudSyncJobs() {
+async function cloudSyncJobs(progress = () => {}) {
   let res;
   try {
     res = await dsm("SYNO.CloudSync", 1, "list_conn", { is_tray: false, group_by: "group_by_user" });
@@ -294,59 +299,84 @@ async function cloudSyncJobs() {
     if ([102, 103, 104].includes(e.code)) throw new Error("Cloud Sync ist nicht installiert oder läuft nicht.");
     throw e;
   }
-  const roots = new Map((await shares()).map((s) => [s.path, s.real]));
   const all = res.conn || [];
   const conns = all.filter((c) => ["od_v1_business", "spo"].includes(c.type));
+  const warnings = [];
+  const label = (c) => c.task_display_name || c.user_name || `Verbindung ${c.id}`;
+  const attempt = (promise, text, fallback) => promise.catch((e) => {
+    warnings.push(`${text}: ${e.message}`);
+    return fallback;
+  });
+  progress(`${conns.length} Verbindung(en) gefunden, Aufträge werden gelesen …`);
+  const [list, ...sessions] = await Promise.all([
+    attempt(shares(), "Freigegebene Ordner", []),
+    ...conns.map((c) => attempt(dsm("SYNO.CloudSync", 1, "list_sess", { connection_id: c.id }), label(c), {})),
+  ]);
+  const roots = new Map(list.map((s) => [s.path, s.real]));
+  // get_property kann hängen, wenn die Cloud nicht erreichbar ist. Es dient nur dem Adressvorschlag.
+  progress("Cloud-Adressen werden ermittelt …");
+  const props = await Promise.all(conns.map((c) => (c.type !== "spo" && (c.user_name || "").includes("@") ? {}
+    : attempt(dsm("SYNO.CloudSync", 1, "get_property", { connection_id: c.id }, 10),
+      `${label(c)}, kein Adressvorschlag`, {}))));
   const jobs = [];
-  for (const c of conns) {
-    const prop = await dsm("SYNO.CloudSync", 1, "get_property", { connection_id: c.id });
-    const { sess = [] } = await dsm("SYNO.CloudSync", 1, "list_sess", { connection_id: c.id });
+  conns.forEach((c, n) => {
+    const prop = { ...props[n], user_name: props[n].user_name || c.user_name };
+    const sess = sessions[n].sess || [];
     for (const s of sess) {
       const [, share, ...rest] = (s.local_sync_path || "").split("/");
       // «home» hängt vom Benutzer ab und wäre hier der falsche Ordner
       const root = share === "home" ? null : roots.get("/" + share);
-      const url = suggestUrl(c.type, prop, c.resource, s.remote_sync_path);
+      const who = c.type === "spo" ? (prop.bucket_name || "").split("/").filter(Boolean)[0] || c.task_display_name
+        : prop.user_name;
       jobs.push({
-        name: `${c.type === "spo" ? "SharePoint" : "OneDrive"} ${
-          c.type === "spo" ? (prop.bucket_name || "").split("/").filter(Boolean)[0] || c.task_display_name || ""
-            : prop.user_name || c.user_name || ""}`.trim() + (sess.length > 1 && rest.length ? ` – ${rest[rest.length - 1]}` : ""),
+        name: `${c.type === "spo" ? "SharePoint" : "OneDrive"} ${who || ""}`.trim() +
+          (sess.length > 1 && rest.length ? ` – ${rest[rest.length - 1]}` : ""),
         shown: s.local_sync_path, local: root ? [root, ...rest].filter(Boolean).join("/") : "",
-        url, download: s.sync_direction === "ONLY_DOWNLOAD",
+        url: suggestUrl(c.type, prop, c.resource, s.remote_sync_path), download: s.sync_direction === "ONLY_DOWNLOAD",
       });
     }
-  }
-  return { jobs, skipped: all.length - conns.length, all: !!res.is_admin_mode };
+  });
+  return { jobs, warnings, skipped: all.length - conns.length, all: !!res.is_admin_mode };
 }
 
 let importRows = [];
+let importRun = 0;
 
 async function openImport() {
   const d = $("#import-dialog");
   const error = d.querySelector(".error");
+  const mine = ++importRun;
+  const progress = (text) => {
+    if (mine === importRun) $("#import-list").replaceChildren(el("p", { className: "muted" }, text));
+  };
   importRows = [];
   error.textContent = "";
   $("#import-save").disabled = true;
-  $("#import-list").replaceChildren(el("p", { className: "muted" }, "Cloud Sync wird gelesen …"));
+  progress("Verbindungen von Cloud Sync werden gelesen …");
   d.showModal();
-  let found;
   try {
-    found = await cloudSyncJobs();
+    const found = await cloudSyncJobs(progress);
+    if (mine === importRun) showImport(found);  // sonst inzwischen neu geöffnet
   } catch (e) {
+    if (mine !== importRun) return;
     $("#import-list").replaceChildren();
     error.textContent = e.message;
-    return;
   }
+}
+
+function showImport(found) {
   const parts = [el("p", { className: "muted" }, "Die Cloud-Adresse ist ein Vorschlag aus den Angaben von Cloud Sync. " +
     "Bitte prüfen: Sie muss auf denselben Ordner zeigen, den Cloud Sync befüllt.")];
   if (!found.all) {
     parts.push(el("p", { className: "muted" }, "Cloud Sync zeigt möglicherweise nur deine eigenen Verbindungen. " +
       "Für alle Benutzer dort in den Einstellungen die Administratoransicht einschalten."));
   }
+  for (const w of found.warnings) parts.push(el("p", { className: "bad" }, w));
   if (found.skipped) {
     parts.push(el("p", { className: "muted" }, `Nicht unterstützt und ausgelassen: ${found.skipped} Verbindung(en) zu anderen Diensten.`));
   }
   for (const j of found.jobs) {
-    const known = j.local && data.checks.some((c) => c.local === j.local);
+    const known = j.local && data?.checks.some((c) => c.local === j.local);
     const why = known ? "Bereits erfasst" : j.download ? "Lädt nur herunter, nicht überwachbar" : "";
     const pick = el("input", { type: "checkbox", checked: !why && !!j.local && !!j.url, disabled: !!why });
     const row = { pick, name: el("input", { value: j.name, maxLength: 80 }), local: el("input", { value: j.local }),
