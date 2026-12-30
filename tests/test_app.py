@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
@@ -138,6 +139,29 @@ def test_wizard_failure_still_removes_setup_app(ms):
     assert not call("get")["checks"][0]["granted"]
 
 
+def test_wizard_retries_setup_app_removal(ms):
+    add()
+    ms.fail_delete = True
+    res = setup_wizard()
+    assert res["state"] == "failed" and wizard.SETUP_NAME in res["message"]
+    assert call("get")["setup_left"] and len(ms.apps) == 2
+    ms.fail_delete = False
+    assert setup_wizard()["state"] == "done"
+    assert not call("get")["setup_left"]
+    assert [a["name"] for a in ms.apps.values()] == [wizard.APP_NAME]
+
+
+def test_wizard_accepts_setup_app_removed_by_hand(ms):
+    add()
+    wizard.track(fake_tid(), "weg", True)
+    assert setup_wizard()["state"] == "done" and not wizard.leftovers()
+
+
+def fake_tid():
+    import fake_microsoft
+    return fake_microsoft.TID
+
+
 @pytest.mark.parametrize("list_all", [True, False])
 def test_wizard_finds_site_by_title(ms, list_all):
     ms.titles = {TEAM_REF: "Team Büro-Projekte", ANNA_REF: "TeamBüroProjekte"}
@@ -249,6 +273,29 @@ def test_alarm_reminder_and_recovery(ms, clock, monkeypatch):
     assert call("get")["settings"]["mail"]["has_password"]
 
 
+def test_alarm_with_short_interval_and_long_tolerance(ms, clock):
+    call("save_settings", interval_h=1, tolerance_h=336, texts={}, mail={"mode": "off", "port": 25, "security": "none"})
+    cid = ready(ms)
+    run_hours(clock, 330)
+    assert csw.load_state()["checks"][cid]["status"] == "ok"
+    run_hours(clock, 10)
+    st = csw.load_state()["checks"][cid]
+    assert st["status"] == "error" and len(st["writes"]) == 200
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="nur Linux")
+@pytest.mark.parametrize("reader", [False, True])
+def test_pipe_does_not_block(ms, reader):
+    cid = add()
+    path = csw.local_file(csw.find(csw.load_config()["checks"], cid))
+    os.mkfifo(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK) if reader else None
+    assert call("check", id=cid)["status"] == "error"
+    assert stat.S_ISFIFO(os.stat(path).st_mode)
+    if reader:
+        os.close(fd)
+
+
 def test_hidden_file_falls_back_to_visible(ms, clock):
     cid = add()
     setup_wizard()
@@ -330,6 +377,51 @@ def test_bad_templates(ms, texts):
 
 def test_render_does_not_expand_values():
     assert csw.render("{name} {meldung}", {"name": "{meldung}", "meldung": "x"}) == "{meldung} x"
+
+
+def task_code():
+    """Der Code, den app.js in die DSM-Aufgabe schreibt."""
+    ui = os.path.join(os.path.dirname(api.__file__), "..", "ui", "app.js")
+    with open(ui, encoding="utf-8") as f:
+        code = re.search(r"TASK_CODE = String\.raw`(.*?)`", f.read(), re.S)[1]
+    assert "'" not in code and "${" not in code
+    return code
+
+
+def test_mail_task_marker(ms):
+    dsm_mail_on()
+    assert call("get")["mail_task_old"]
+    call("mail_task_done")
+    assert not call("get")["mail_task_old"]
+
+
+@pytest.mark.skipif(not hasattr(socket, "SO_PEERCRED"), reason="nur Linux")
+def test_mail_task_code(ms, monkeypatch):
+    import pwd
+    name = "csw-task-%d" % os.getpid()
+    code = task_code().replace('"\\0CloudSyncWatch"', '"\\0%s"' % name)
+    assert name in code
+
+    def task(user=pwd.getpwuid(os.getuid()).pw_name):
+        script = "%s -I -c '%s'" % (sys.executable, code.replace('"CloudSyncWatch"', '"%s"' % user))
+        r = subprocess.run(["sh", "-c", script], stdout=subprocess.PIPE, timeout=30)
+        return r.returncode, r.stdout.decode()
+    assert task() == (0, "")                        # Dienst läuft nicht
+    monkeypatch.setattr(csw, "MAIL_SOCKET", "\0" + name)
+    monkeypatch.setattr(csw, "mail_allowed", lambda uid: uid == os.getuid())
+    dsm_mail_on()
+    threading.Thread(target=csw.mail_server, daemon=True).start()
+    deadline = time.monotonic() + 5
+    while name not in open("/proc/net/unix").read() and time.monotonic() < deadline:
+        pass
+    assert task() == (0, "")                        # nichts zu melden
+    call("test_mail")
+    assert task("nobody") == (0, "")                # fremder Dienst am Socket
+    code_, out = task()
+    assert code_ == 1 and "funktioniert" in out
+    while csw.load_state()["outbox"] and time.monotonic() < deadline:
+        pass
+    assert task() == (0, "")
 
 
 @pytest.mark.skipif(not hasattr(socket, "SO_PEERCRED"), reason="nur Linux")
@@ -551,6 +643,8 @@ def test_package_source(tmp_path):
         browser.close()
         # Fremder Download-Link wird abgelehnt, ohne Cache gibt es 503
         upstream["body"] = good.replace(b"github.com/meyer-productions", b"example.org/x")
+        assert ask() == (503, [])
+        upstream["body"] = good.replace(b"/releases/download/", b"/releases/download/../../../../x/")
         assert ask() == (503, [])
         upstream["body"] = good
         status, packages = ask()

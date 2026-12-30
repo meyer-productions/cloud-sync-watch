@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.5 – 30.12.2026
+
+Ergebnis einer Sicherheitsprüfung:
+
+- Die DSM-Aufgabe für E-Mails führt keine Dateien des Pakets mehr aus. Nach dem Update die Einstellungen einmal
+  speichern, damit sie neu angelegt wird
+- Behoben: Bei kurzem Intervall und langer Toleranz konnte der Alarm ausbleiben
+- Behoben: Eine Pipe anstelle der Prüfdatei hielt die ganze Überwachung an
+- Lässt sich die temporäre Setup-App nicht löschen, warnt die App, und der nächste Lauf des Assistenten holt es nach
+- Paketquelle prüft Download-Links und Zwischenspeicher strenger
+
 ## 0.10.4 – 30.12.2026
 
 - OneDrives aus Cloud Sync übernehmen, auch wenn Cloud Sync nur den Namen der Person kennt: Der Assistent sucht das

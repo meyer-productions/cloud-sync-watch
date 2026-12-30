@@ -108,6 +108,8 @@ def get(_):
             "service": csw.service_alive(), "mail_error": st.get("mail_error", ""),
             "mail_stale": mail["mode"] == "dsm" and
             csw.time.time() - st.get("mail_pull", 0) > csw.MAIL_STALE,
+            "mail_task_old": mail["mode"] == "dsm" and st.get("mail_task") != csw.MAIL_TASK,
+            "setup_left": bool(wizard.leftovers()) and wizard.view()["state"] != "working",
             "default_texts": csw.TEXTS, "pkg_user": csw.PKG, "user": USER}
 
 
@@ -236,6 +238,13 @@ def save_settings(d):
             csw.save_state(st)
 
 
+def mail_task_done(_):
+    with csw.locked():
+        st = csw.load_state()
+        st["mail_task"] = csw.MAIL_TASK
+        csw.save_state(st)
+
+
 def test_mail(_):
     mail = csw.load_config()["settings"]["mail"]
     csw.desktop("test", "")
@@ -277,7 +286,8 @@ def cloud_dirs(d):
 
 ACTIONS = {f.__name__: f for f in (
     get, delete_tenant, wizard_start, wizard_status, wizard_code, wizard_cancel,
-    save_check, delete_check, check, save_settings, test_mail, dirs, cloud_dirs)}
+    save_check, delete_check, check, save_settings, mail_task_done, test_mail, dirs,
+    cloud_dirs)}
 
 
 def handle(raw):

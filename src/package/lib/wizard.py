@@ -29,6 +29,7 @@ APP_NAME = "NAS Cloud Sync Watch"
 SETUP_NAME = "NAS Cloud Sync Watch Setup (temporär)"
 SECRET_DAYS = (730, 365, 180, 90)     # Tenant-Richtlinien können die Dauer begrenzen
 FILE = "wizard.json"
+SETUP_FILE = "setup.json"              # Setup-Apps, deren Löschung noch nicht bestätigt ist
 ACTIVE = ("requested", "login", "working")
 
 sleep = time.sleep
@@ -226,6 +227,29 @@ def delete_app(token, app):
         pass
 
 
+def leftovers(tid=None):
+    return [s for s in csw._load(SETUP_FILE, []) if tid in (None, s["tenant"])]
+
+
+def track(tid, app_id, pending):
+    with csw.locked():
+        rest = [s for s in leftovers() if s["id"] != app_id]
+        csw._save(SETUP_FILE, rest + ([{"tenant": tid, "id": app_id}] if pending else []))
+
+
+def remove_setup(token, tid, app_id):
+    """Setup-App löschen. Misslingt es, versucht es der nächste Lauf nochmals."""
+    try:
+        try:
+            delete_app(token, {"id": app_id})
+        except csw.NotFound:
+            pass
+        track(tid, app_id, False)
+        return "Temporäre Setup-App gelöscht."
+    except csw.CheckError as e:
+        return "FEHLER: Die App «%s» liess sich nicht löschen. %s" % (SETUP_NAME, e)
+
+
 def main_app(token, tid, resource, role, tenant):
     app = None
     if tenant:
@@ -323,8 +347,11 @@ def provision(wid, token, tid):
     update(wid, state="working", step="Angemeldet.", user_code="", login_url="", message="")
     graph_sp = call(token, "GET", "/servicePrincipals(appId='%s')?$select=id,appRoles" % GRAPH_APP)
     roles = {r["value"]: r["id"] for r in graph_sp["appRoles"]}
+    for s in leftovers(tid):
+        update(wid, step=remove_setup(token, tid, s["id"]))
     setup = create_app(token, SETUP_NAME, roles["Sites.FullControl.All"])
     try:
+        track(tid, setup["id"], True)
         ensure_role(token, setup, graph_sp["id"], roles["Sites.FullControl.All"])
         cred = {"tenant": tid, "client_id": setup["appId"], "name": "Setup",
                 "secret": add_secret(token, setup, 7200)["secretText"]}
@@ -375,11 +402,7 @@ def provision(wid, token, tid):
                 update(wid, step="FEHLER bei %s: %s" % (ref, e))
         store(new, reset=True)
     finally:
-        try:
-            delete_app(token, setup)
-            note = "Temporäre Setup-App gelöscht."
-        except csw.CheckError as e:
-            note = "FEHLER: Bitte die App «%s» in Entra ID von Hand löschen. %s" % (SETUP_NAME, e)
+        note = remove_setup(token, tid, setup["id"])
         csw.log(note)
         try:
             update(wid, step=note)
@@ -387,6 +410,10 @@ def provision(wid, token, tid):
             pass
     if failed:
         raise csw.CheckError("%d Freigabe(n) fehlgeschlagen, siehe Protokoll." % failed)
+    if leftovers(tid):
+        raise csw.CheckError("Der Zugang ist eingerichtet, aber die temporäre App «%s» ist noch in "
+                             "Entra ID. Bitte den Assistenten nochmals ausführen oder sie dort von "
+                             "Hand löschen." % SETUP_NAME)
 
 
 def store(tenant, reset=False):
@@ -422,8 +449,8 @@ def loop():
     w = csw._load(FILE, {})
     if w.get("state") in ("login", "working"):      # Dienst wurde dazwischen neu gestartet
         update(w["id"], state="failed", message="Der Dienst wurde neu gestartet. Bitte den "
-               "Assistenten nochmals ausführen und prüfen, ob in Entra ID eine App «%s» "
-               "übrig ist." % SETUP_NAME)
+               "Assistenten nochmals ausführen, er löscht auch eine übrig gebliebene "
+               "App «%s»." % SETUP_NAME)
     while True:
         try:
             w = csw._load(FILE, {})

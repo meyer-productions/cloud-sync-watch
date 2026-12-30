@@ -16,11 +16,15 @@ const CACHE_SECONDS = 900;
 
 function fetch_catalog(string $url): ?string
 {
+    // Nur Tests setzen DSM_GITHUB_URL und brauchen HTTP
+    $protocols = getenv('DSM_GITHUB_URL') ? CURLPROTO_HTTP : CURLPROTO_HTTPS;
     $curl = curl_init($url);
     curl_setopt_array($curl, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 5,
+        CURLOPT_PROTOCOLS => $protocols,
+        CURLOPT_REDIR_PROTOCOLS => $protocols,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_TIMEOUT => 10,
         CURLOPT_USERAGENT => 'dsm-package-source',
@@ -37,9 +41,10 @@ function parse_catalog(?string $json, string $project): ?array
     if (!is_array($data) || !is_array($data['packages'] ?? null)) {
         return null;
     }
+    $pattern = '#^https://github\.com/' . preg_quote($project, '#') . '/releases/download/\w[\w.-]*/\w[\w.-]*\.spk$#D';
     foreach ($data['packages'] as $package) {
         $link = is_array($package) ? ($package['link'] ?? null) : null;
-        if (!is_string($link) || strpos($link, 'https://github.com/' . $project . '/releases/download/') !== 0) {
+        if (!is_string($link) || preg_match($pattern, $link) !== 1) {
             return null;
         }
     }
@@ -50,14 +55,18 @@ function load_packages(string $project): ?array
 {
     $url = (getenv('DSM_GITHUB_URL') ?: 'https://github.com') . '/' . $project . '/releases/latest/download/packages.json';
     $cache = sys_get_temp_dir() . '/dsm-source-' . md5($url) . '.json';
-    $cached = is_file($cache) ? parse_catalog((string) file_get_contents($cache), $project) : null;
+    // Das Temp-Verzeichnis kann geteilt sein: nur eigene Dateien verwenden
+    $own = is_file($cache) && !is_link($cache) && fileowner($cache) === getmyuid();
+    $cached = $own ? parse_catalog((string) file_get_contents($cache), $project) : null;
     if ($cached !== null && time() - (int) filemtime($cache) < CACHE_SECONDS) {
         return $cached;
     }
     $json = fetch_catalog($url);
     $packages = parse_catalog($json, $project);
     if ($packages !== null) {
-        file_put_contents($cache, $json, LOCK_EX);
+        if ($own || !file_exists($cache)) {
+            @file_put_contents($cache, $json, LOCK_EX);
+        }
         return $packages;
     }
     if ($cached !== null) {

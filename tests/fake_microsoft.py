@@ -31,6 +31,7 @@ class Microsoft:
         self.down = False
         self.folders = {"": ["NAS", "Archiv"], "NAS": ["Büro & Co", "Fotos"]}
         self.fail_grant = None
+        self.fail_delete = False
         self.titles = {"contoso-my.sharepoint.com:/personal/d_muster_contoso_com": "Dora Muster"}     # Site -> Anzeigename
         self.list_all = True    # getAllSites erlaubt
         self.log = []
@@ -124,8 +125,12 @@ class Microsoft:
             return 201, {}
         m = re.match(r"^/applications/([^/]+)(/addPassword|/removePassword)?$", path)
         if m:
+            if m[1] not in self.apps:
+                return 404, {}
             app = self.apps[m[1]]
             if method == "DELETE":
+                if self.fail_delete:
+                    return 403, {"error": {"message": "denied"}}
                 del self.apps[m[1]]
                 return 204, b""
             if m[2] == "/removePassword":

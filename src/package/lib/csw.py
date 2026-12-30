@@ -10,8 +10,8 @@ Nur Standardbibliothek, lauffähig ab Python 3.8 (DSM 7).
 Aufruf:  csw.py daemon   Dienst (wird vom Paket gestartet)
          csw.py status   Störungen ausgeben, Exit-Code 1 bei Störung
          csw.py cleanup  Testdateien löschen (bei der Deinstallation)
-         csw.py dsm-mail Bereite Meldungen ausgeben, Exit-Code 1 falls vorhanden
-                         (Aufgabe im DSM-Aufgabenplaner, DSM verschickt die Ausgabe)
+         csw.py dsm-mail Bereite Meldungen ausgeben, nur noch für DSM-Aufgaben, die
+                         vor 0.10.5 angelegt wurden (neue enthalten den Code selbst)
 """
 import contextlib
 import json
@@ -21,6 +21,7 @@ import signal
 import smtplib
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import sys
@@ -57,6 +58,7 @@ HIDDEN_TRIAL = 2 * 3600      # kommt die versteckte Datei nie an, sichtbar versu
 TRANSIENT_LIMIT = 3          # so viele Netzfehler in Folge, bis gemeldet wird
 MAIL_STALE = 3600            # so lange darf die DSM-Aufgabe nichts abholen
 MAIL_SOCKET = "\0" + PKG     # abstrakter Socket, braucht keine Dateirechte
+MAIL_TASK = 2                # Stand der DSM-Aufgabe, die app.js anlegt
 
 # Vorlagen der Meldungen, in den Einstellungen änderbar
 TEXTS = {
@@ -412,10 +414,15 @@ def write_local(check, now):
     hint = ("Dem Systembenutzer «%s» Lese-/Schreibrechte auf den Ordner geben." % PKG)
     if not os.path.isdir(ROOT + folder):
         raise CheckError("Lokaler Ordner %s fehlt oder ist nicht zugänglich. %s" % (folder, hint))
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    # Der Ordner gehört anderen: keinem Link folgen, an keiner Pipe hängen bleiben
+    flags = (os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+             | getattr(os, "O_NONBLOCK", 0))
     try:
         fd = os.open(local_file(check), flags, 0o644)
         with os.fdopen(fd, "w") as f:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise CheckError("%s ist keine normale Datei. Bitte löschen." % file_name(check))
+            f.truncate(0)
             f.write("%d\n" % now)
     except OSError as e:
         raise CheckError("Testdatei in %s nicht schreibbar (%s). %s"
@@ -518,7 +525,8 @@ def run_check(check_id, tokens=None):
         try:
             write_local(check, now)
             if new.get("status") != "setup":
-                new["writes"] = (new["writes"] + [now])[-200:]
+                # Der älteste offene Upload bestimmt den Alarm und muss erhalten bleiben
+                new["writes"] = new["writes"][:1] + (new["writes"][1:] + [now])[-199:]
                 new["written"] = now
         except CheckError as e:
             errors.insert(0, str(e))
@@ -677,6 +685,7 @@ def desktop(key, text):
     if not os.path.exists(NOTIFY_BIN):
         return
     prefix = APP_CLASS + ":notification:"
+    text = text.replace("<", "‹").replace(">", "›")     # DSM könnte HTML darstellen
     try:
         subprocess.run([NOTIFY_BIN, "-c", APP_CLASS, "@administrators",
                         prefix + key + "_title", prefix + key + "_msg", text],

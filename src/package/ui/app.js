@@ -132,6 +132,14 @@ function renderBanners() {
     out.push(banner("DSM holt die E-Mail-Meldungen nicht ab. Bitte die Einstellungen nochmals speichern " +
       "und im Aufgabenplaner die Aufgabe «" + TASK + "» prüfen.", true));
   }
+  if (data.mail_task_old && !data.mail_stale) {
+    out.push(banner("Die Aufgabe für die E-Mails stammt aus einer älteren Version. Bitte die Einstellungen einmal " +
+      "speichern, damit sie sicherer neu angelegt wird.", false));
+  }
+  if (data.setup_left) {
+    out.push(banner("Eine temporäre Setup-App mit hohen Rechten ist noch in Entra ID. Der Assistent löscht sie beim " +
+      "nächsten Lauf.", true, button("Assistent starten", startWizard, "primary")));
+  }
   if (data.mail_error) out.push(banner(data.mail_error, true));
   const open = data.checks.filter((c) => !c.granted && c.status !== "off");
   if (open.length) out.push(banner(`Freigabe fehlt: ${open.map((c) => c.name).join(", ")}`, false, connect()));
@@ -614,7 +622,27 @@ function renderWizard(w) {
 const settings = $("#settings");
 const MAIL_KEYS = ["mode", "host", "port", "security", "user", "sender", "to"];
 const TEXT_KEYS = ["alarm_subject", "alarm", "ok_subject", "ok"];
-const SCRIPT = "/var/packages/CloudSyncWatch/target/lib/csw.py";
+/* Läuft unter dem Konto des Administrators, darum steht der ganze Code hier und nicht in einer Datei des
+   Pakets. Holt die Meldungen beim Dienst ab, Gegenstück ist hand_over() in csw.py. Ohne einfache Anführungszeichen. */
+const TASK_CODE = String.raw`
+import os, pwd, socket, struct, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(20)
+try:
+    s.connect("\0CloudSyncWatch")
+    uid = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+    if uid != pwd.getpwnam("CloudSyncWatch").pw_uid:
+        sys.exit(0)
+except (OSError, KeyError):
+    sys.exit(0)
+text = s.makefile("rb").read(1000000)
+if not text:
+    sys.exit(0)
+sys.stdout.buffer.write(text + b"\n")
+sys.stdout.buffer.flush()
+s.sendall(b"ok")
+sys.exit(1)
+`;
 
 /* DSM verschickt die Ausgabe einer Aufgabe per Mail, wenn sie mit Fehlercode endet */
 async function mailTasks() {
@@ -633,10 +661,11 @@ async function syncMailTask(mail) {
       schedule: { date_type: 0, week_day: "0,1,2,3,4,5,6", repeat_date: 1001, monthly_week: [],
         hour: 0, minute: 0, repeat_hour: 0, repeat_min: 15, last_work_hour: 23 },
       extra: { notify_enable: true, notify_mail: mail.to, notify_if_error: true,
-        script: `[ -f ${SCRIPT} ] || exit 0\n/usr/bin/python3 -B ${SCRIPT} dsm-mail` },
+        script: `/usr/bin/python3 -I -c '${TASK_CODE}'` },
     }));
   }
   if (old.length) await dsm("SYNO.Core.TaskScheduler", 2, "delete", { tasks: old });
+  if (id !== null) await api("mail_task_done");
   return id;
 }
 

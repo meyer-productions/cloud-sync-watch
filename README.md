@@ -103,7 +103,7 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
 
 - Die Administrator-Anmeldung wird nicht gespeichert und nur während der Einrichtung verwendet.
 - Für die Freigaben legt der Assistent eine temporäre App mit `Sites.FullControl.All` an und löscht sie am
-  Schluss, auch bei einem Fehler. Misslingt das Löschen, steht es im Protokoll des Assistenten.
+  Schluss, auch bei einem Fehler. Misslingt das Löschen, warnt die App, und der nächste Lauf holt es nach.
 - Secret und Mailpasswort liegen im Klartext in einer Datei, die nur der Paketbenutzer und root lesen können.
   Die Oberfläche gibt sie nie aus.
 - Das Paket läuft ohne root-Rechte und verbindet sich nur mit Microsoft und einem eigens eingetragenen

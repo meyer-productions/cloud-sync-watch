@@ -56,19 +56,21 @@ Cloud-Ordner listet dagegen `api.py` über Graph auf, sichtbar sind nur Sites mi
 ## Mailversand über DSM
 
 Drittpakete dürfen die DSM-Mailvorlagen nicht verwenden. DSM verschickt aber die Ausgabe einer Aufgabe, wenn sie mit
-Fehlercode endet. Die Aufgabe ruft alle 15 Minuten `csw.py dsm-mail` auf:
+Fehlercode endet. Die Aufgabe läuft alle 15 Minuten unter dem Konto des Administrators. Darum steht ihr Code in der
+Aufgabe selbst (`TASK_CODE` in `app.js`) und nicht in einer Datei, die der Paketbenutzer ändern könnte:
 
 1. Der Dienst legt Meldungen in `state.json` bereit (`outbox`, höchstens 20).
-2. `dsm-mail` holt sie über einen abstrakten Unix-Socket ab und gibt sie aus. Der Dienst übergibt nur an root und
+2. Die Aufgabe holt sie über einen abstrakten Unix-Socket ab und gibt sie aus. Der Dienst übergibt nur an root und
    Mitglieder von `administrators`, die Aufgabe prüft umgekehrt, ob sie mit dem Paketbenutzer spricht.
 3. Nach der Quittung löscht der Dienst die Meldungen, die Aufgabe endet mit 1. Ohne Meldung endet sie mit 0.
 
-Holt eine Stunde lang niemand etwas ab, warnt die Oberfläche.
+Holt eine Stunde lang niemand etwas ab, warnt die Oberfläche. Ändert sich `TASK_CODE`, `MAIL_TASK` in `csw.py` erhöhen:
+Die Oberfläche bittet dann, die Einstellungen neu zu speichern. `csw.py dsm-mail` bleibt für ältere Aufgaben.
 
 ## Status per Kommandozeile
 
 Falls Mail und Desktop-Meldung nicht reichen, kann der DSM-Aufgabenplaner den Status prüfen (Exit-Code 1
-bei Störung oder gestopptem Dienst):
+bei Störung oder gestopptem Dienst). Als Benutzer der Aufgabe `CloudSyncWatch` wählen, nicht `root`:
 
 ```bash
 python3 /var/packages/CloudSyncWatch/target/lib/csw.py status
