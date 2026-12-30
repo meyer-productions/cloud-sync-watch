@@ -698,18 +698,17 @@ async function saveSettings() {
   for (const key of [...MAIL_KEYS, "password"]) mail[key] = f[key].value.trim();
   mail.password = f.password.value;
   for (const key of TEXT_KEYS) texts[key] = f[key].value;
-  const before = data.settings.mail;
   await api("save_settings", { interval_h: f.interval_h.value, tolerance_h: f.tolerance_h.value, mail, texts });
   let task = null;
   let problem = "";
   try {
     task = await syncMailTask(mail);        // räumt auch übrig gebliebene Aufgaben weg
   } catch (e) {
-    if (mail.mode === "dsm" || before.mode === "dsm") problem = e.message;
+    problem = e.message;
   }
   await refresh();
   fillSettings();
-  if (problem) throw new Error("Gespeichert, aber die Aufgabe im DSM-Aufgabenplaner liess sich nicht einrichten: " + problem);
+  if (problem) throw new Error("Gespeichert, aber die Aufgabe im DSM-Aufgabenplaner liess sich nicht anpassen: " + problem);
   return task;
 }
 
