@@ -56,7 +56,7 @@ function load_packages(string $project): ?array
     $url = (getenv('DSM_GITHUB_URL') ?: 'https://github.com') . '/' . $project . '/releases/latest/download/packages.json';
     $cache = sys_get_temp_dir() . '/dsm-source-' . md5($url) . '.json';
     // Das Temp-Verzeichnis kann geteilt sein: nur eigene Dateien verwenden
-    $own = is_file($cache) && !is_link($cache) && fileowner($cache) === getmyuid();
+    $own = is_file($cache) && !is_link($cache) && fileowner($cache) === (function_exists('posix_geteuid') ? posix_geteuid() : getmyuid());
     $cached = $own ? parse_catalog((string) file_get_contents($cache), $project) : null;
     if ($cached !== null && time() - (int) filemtime($cache) < CACHE_SECONDS) {
         return $cached;
@@ -64,8 +64,10 @@ function load_packages(string $project): ?array
     $json = fetch_catalog($url);
     $packages = parse_catalog($json, $project);
     if ($packages !== null) {
-        if ($own || !file_exists($cache)) {
-            @file_put_contents($cache, $json, LOCK_EX);
+        // Über eine neue Datei ersetzen, damit nie ein fremder Link beschrieben wird
+        $new = @tempnam(dirname($cache), 'dsm');
+        if ($new !== false && (@file_put_contents($new, $json) === false || !@rename($new, $cache))) {
+            @unlink($new);
         }
         return $packages;
     }

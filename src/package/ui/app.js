@@ -702,12 +702,10 @@ async function saveSettings() {
   await api("save_settings", { interval_h: f.interval_h.value, tolerance_h: f.tolerance_h.value, mail, texts });
   let task = null;
   let problem = "";
-  if (mail.mode === "dsm" || before.mode === "dsm") {
-    try {
-      task = await syncMailTask(mail);
-    } catch (e) {
-      problem = e.message;
-    }
+  try {
+    task = await syncMailTask(mail);        // räumt auch übrig gebliebene Aufgaben weg
+  } catch (e) {
+    if (mail.mode === "dsm" || before.mode === "dsm") problem = e.message;
   }
   await refresh();
   fillSettings();

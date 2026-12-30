@@ -278,9 +278,14 @@ def test_alarm_with_short_interval_and_long_tolerance(ms, clock):
     cid = ready(ms)
     run_hours(clock, 330)
     assert csw.load_state()["checks"][cid]["status"] == "ok"
-    run_hours(clock, 10)
+    first = csw.load_state()["checks"][cid]["writes"][0]
+    run_hours(clock, 170)
     st = csw.load_state()["checks"][cid]
-    assert st["status"] == "error" and len(st["writes"]) == 200
+    assert st["status"] == "error" and len(st["writes"]) == 400
+    for key in ms.files:                # ein einzelner alter Upload kommt verspätet an
+        ms.files[key] = str(first)
+    run_hours(clock, 1)
+    assert csw.load_state()["checks"][cid]["status"] == "error"
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="nur Linux")
@@ -386,6 +391,27 @@ def task_code():
         code = re.search(r"TASK_CODE = String\.raw`(.*?)`", f.read(), re.S)[1]
     assert "'" not in code and "${" not in code
     return code
+
+
+def test_saved_password_stays_with_its_server(ms):
+    def save(**kw):
+        mail = dict({"mode": "smtp", "host": "a.example", "port": 587, "security": "starttls", "user": "u",
+                     "password": "", "sender": "", "to": "x@example.com"}, **kw)
+        return api.handle(json.dumps({"action": "save_settings", "data": {
+            "interval_h": 6, "tolerance_h": 24, "texts": {}, "mail": mail}}))[1]["ok"]
+    assert save(password="geheim") and save(port=465, security="ssl")
+    assert csw.load_config()["settings"]["mail"]["password"] == "geheim"
+    assert not save(host="b.example") and not save(user="v")
+    assert save(host="b.example", mode="off")
+    assert csw.load_config()["settings"]["mail"]["password"] == ""
+
+
+def test_future_timestamp_is_an_error(ms, clock):
+    cid = ready(ms)
+    for key in ms.files:
+        ms.files[key] = "9999999999"
+    run_hours(clock, 48)
+    assert csw.load_state()["checks"][cid]["status"] == "error"
 
 
 def test_mail_task_marker(ms):

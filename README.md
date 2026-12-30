@@ -38,7 +38,7 @@ Toleranz sind einstellbar.
 - **Ordner auswählen:** auf dem NAS und in freigegebenen Sites durchklicken
 - **E-Mail über DSM** oder einen eigenen Mailserver, mit änderbaren Texten
 - **Assistent für Microsoft 365:** legt die App-Registrierung an und erneuert sie, ohne Handarbeit in Entra ID
-- **Nur die nötigen Rechte:** `Sites.Selected`, lesend, nur auf die überwachten Sites
+- **Nur die nötigen Rechte:** `Sites.Selected`, lesend, nur auf die eingerichteten Sites
 - **Ablaufwarnung:** meldet sich 30 Tage, bevor das Secret abläuft
 - **Versteckte Prüfdatei:** auf dem NAS ausgeblendet, siehe [Prüfdatei](#prüfdatei)
 - **Oberfläche in DSM**, hell und dunkel, nur für Administratoren
@@ -104,6 +104,8 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
 - Die Administrator-Anmeldung wird nicht gespeichert und nur während der Einrichtung verwendet.
 - Für die Freigaben legt der Assistent eine temporäre App mit `Sites.FullControl.All` an und löscht sie am
   Schluss, auch bei einem Fehler. Misslingt das Löschen, warnt die App, und der nächste Lauf holt es nach.
+- Wird eine Überwachung gelöscht, bleibt das Leserecht auf ihre Site bestehen. Ganz entziehen: die App
+  «NAS Cloud Sync Watch» in Entra ID löschen und den Assistenten neu starten.
 - Secret und Mailpasswort liegen im Klartext in einer Datei, die nur der Paketbenutzer und root lesen können.
   Die Oberfläche gibt sie nie aus.
 - Das Paket läuft ohne root-Rechte und verbindet sich nur mit Microsoft und einem eigens eingetragenen

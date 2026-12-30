@@ -398,6 +398,8 @@ def read_cloud(token, dest, check):
     text = body.decode("utf-8", "replace").strip()
     if not re.match(r"^\d{10}$", text):
         raise CheckError("Die Testdatei in der Cloud hat einen unerwarteten Inhalt.")
+    if int(text) > time.time() + 600:      # sonst bliebe der Alarm bis dahin aus
+        raise CheckError("Der Zeitstempel in der Cloud liegt in der Zukunft. Uhrzeit des NAS prüfen.")
     return int(text)
 
 
@@ -525,8 +527,9 @@ def run_check(check_id, tokens=None):
         try:
             write_local(check, now)
             if new.get("status") != "setup":
-                # Der älteste offene Upload bestimmt den Alarm und muss erhalten bleiben
-                new["writes"] = new["writes"][:1] + (new["writes"][1:] + [now])[-199:]
+                # Reicht bei stündlichem Schreiben über die längste Toleranz (336 Std.) hinaus:
+                # Auch gekürzt ist der älteste Eintrag noch alt genug für den Alarm
+                new["writes"] = (new["writes"] + [now])[-400:]
                 new["written"] = now
         except CheckError as e:
             errors.insert(0, str(e))

@@ -195,14 +195,21 @@ def check(d):
 
 
 def _mail(d, old):
+    password = text(d, "password", "Das Passwort", required=False)
     m = {"mode": d.get("mode"),
          "host": text(d, "host", "Der SMTP-Server", required=False),
          "port": number(d, "port", "Der Port", 1, 65535),
          "security": d.get("security"),
          "user": text(d, "user", "Der Benutzername", required=False),
-         "password": text(d, "password", "Das Passwort", required=False) or old["password"],
+         "password": password,
          "sender": text(d, "sender", "Der Absender", required=False),
          "to": text(d, "to", "Der Empfänger", required=False)}
+    if not password and old["password"]:
+        # Das gespeicherte Passwort nie an einen anderen Server schicken
+        if (m["host"], m["user"]) == (old["host"], old["user"]):
+            m["password"] = old["password"]
+        elif m["mode"] == "smtp" and m["user"]:
+            raise ValueError("Server oder Benutzername geändert: Bitte das Passwort neu eingeben.")
     if m["mode"] not in ("off", "dsm", "smtp"):
         raise ValueError("Der Versandweg ist ungültig.")
     if m["mode"] == "dsm" and not re.match(r"^[^@\s,;]+@[^@\s,;]+$", m["to"]):
