@@ -19,6 +19,10 @@ Oberfläche und Dienst stimmen sich nur über diese Dateien und eine Dateisperre
 
 Kurze Netzunterbrüche lösen keinen Alarm aus.
 
+Alarm gibt es, wenn der älteste noch nicht angekommene Upload älter ist als die Toleranz. Die Liste `writes` behält 400
+Einträge, bei stündlichem Schreiben mehr als die längste Toleranz von 336 Stunden. Wer Intervall oder Toleranz
+erweitert, muss diese Grenze mitziehen. Ein Zeitstempel aus der Zukunft gilt als Störung.
+
 ## Assistent
 
 1. Anmeldung mit Gerätecode über «Microsoft Graph Command Line Tools». Ist der Gerätecode per Conditional
@@ -30,6 +34,9 @@ Kurze Netzunterbrüche lösen keinen Alarm aus.
    Findet Graph eine Site nicht, sucht der Assistent sie über den Anzeigenamen und korrigiert die Adresse der
    Überwachung, aber nur bei genau einem Treffer. Cloud Sync liefert nämlich nur Anzeigenamen.
 4. Neues Secret speichern, altes entfernen.
+
+Die ID der temporären App steht in `setup.json`, bis ihre Löschung bestätigt ist. Bleibt sie übrig, zum Beispiel weil
+das Paket mitten im Ablauf gestoppt wurde, warnt die Oberfläche, und der nächste Lauf löscht sie zuerst.
 
 ## Oberfläche
 
