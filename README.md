@@ -48,12 +48,16 @@ Toleranz sind einstellbar.
 
 ## Installation
 
-1. `CloudSyncWatch-<version>.spk` von der [Release-Seite](../../releases) laden.
-2. **Paket-Zentrum > Manuelle Installation**, Datei wählen. Den Hinweis auf den unbekannten Herausgeber bestätigen.
+1. **Paket-Zentrum > Einstellungen > Paketquellen > Hinzufügen**: Name `meyer.productions`, Ort
+   `https://meyer.productions/dsm/` (mit Schrägstrich am Schluss).
+2. Unter **Community** «Cloud Sync Watch» installieren. Den Hinweis auf den unbekannten Herausgeber bestätigen.
 3. Schreibrecht erteilen: **Systemsteuerung > Freigegebener Ordner > (Ordner) > Bearbeiten >
    Berechtigungen**, oben «Interner Systembenutzer» wählen und `CloudSyncWatch` **Lesen/Schreiben** geben.
    Für jeden freigegebenen Ordner mit überwachten Daten nötig. Bei `homes` das Recht direkt auf dem
    Unterordner der Person setzen (File Station > Eigenschaften > Berechtigung).
+
+Ohne Paketquelle: `CloudSyncWatch-<version>.spk` von der [Release-Seite](../../releases) laden und über
+**Paket-Zentrum > Manuelle Installation** einspielen.
 
 ## Einrichtung
 
@@ -82,7 +86,8 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
 
 ## Updates und Deinstallation
 
-- **Update:** neue `.spk` über das Paket-Zentrum installieren, Einstellungen bleiben erhalten.
+- **Update:** Mit eingetragener Paketquelle zeigt das Paket-Zentrum neue Versionen selbst an, sonst die neue `.spk`
+  manuell installieren. Einstellungen bleiben erhalten.
 - **Deinstallation:** löscht die Prüfdateien auf dem NAS. Die App «NAS Cloud Sync Watch» in Entra ID von
   Hand löschen.
 
@@ -100,7 +105,7 @@ sichtbaren Namen. Ein Dateifilter in Cloud Sync darf `.txt` nicht ausschliessen.
 ```bash
 python tools/demo_server.py      # Oberfläche mit Beispieldaten auf http://127.0.0.1:8098
 python -m pytest                 # Tests (pip install pytest)
-python tools/build.py            # baut dist/CloudSyncWatch-<version>.spk
+python tools/build.py            # baut dist/CloudSyncWatch-<version>.spk und packages.json
 ```
 
 Aufbau und Hintergründe: [docs/TECHNIK.md](docs/TECHNIK.md). Änderungen: [CHANGELOG.md](CHANGELOG.md).
