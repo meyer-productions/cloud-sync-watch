@@ -48,3 +48,14 @@ python3 /var/packages/CloudSyncWatch/target/lib/csw.py status
 
 `VERSION` und `CHANGELOG.md` anpassen, dann einen Tag `v<version>` pushen. GitHub Actions testet, baut die
 `.spk` und hängt sie an ein Release.
+
+## Paketquelle
+
+Das Paket-Zentrum fragt Quellen per POST ab (`arch`, `major`, `build`, `language` …). GitHub Pages lehnt POST mit
+405 ab, darum steht `package-source/index.php` auf `https://meyer.productions/repo/dsm/`. Die Datei holt `packages.json`
+aus dem neuesten Release (15 Minuten zwischengespeichert) und liefert sie aus. Download, Icon und Bild kommen direkt
+von GitHub, das Repo muss dafür öffentlich sein. Nach einem neuen Tag ist auf dem Server nichts zu tun.
+
+- Der Schrägstrich am Schluss der Adresse ist nötig, sonst geht der POST bei der Umleitung verloren.
+- Vorabversionen (Prerelease) erscheinen nicht in der Paketquelle.
+- Ist GitHub gestört, wird der letzte bekannte Stand ausgeliefert.

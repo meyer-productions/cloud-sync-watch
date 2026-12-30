@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 – 30.12.2026
+
+- Installation und Updates über eine eigene Paketquelle im Paket-Zentrum
+
 ## 0.9.0 – 30.12.2026
 
 Erste Beta.

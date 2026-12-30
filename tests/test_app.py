@@ -1,9 +1,17 @@
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tarfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -341,3 +349,83 @@ def test_package():
             assert "ui/images/icon_256.png" in inner and "lib/wizard.py" in inner
 
 
+def test_catalog_matches_package():
+    import build
+    spk = build.build()
+    entry = json.loads((spk.parent / "packages.json").read_text(encoding="utf-8"))["packages"][0]
+    with tarfile.open(spk) as tar:
+        info = tar.extractfile("INFO").read().decode("utf-8")
+    assert 'version="%s"' % entry["version"] in info
+    assert entry["md5"] == build.hashlib.md5(spk.read_bytes()).hexdigest()
+    assert entry["size"] == spk.stat().st_size
+    assert entry["link"].endswith("/" + spk.name)
+    for url in entry["thumbnail"] + entry["thumbnail_retina"] + entry["snapshot"]:
+        assert (build.BASE / url.split("/", 6)[6]).is_file()
+
+
+@pytest.mark.skipif(not shutil.which("php"), reason="PHP fehlt")
+def test_package_source(tmp_path):
+    import build
+    spk = build.build()
+    good = (spk.parent / "packages.json").read_bytes()
+    upstream = {"status": 200, "body": good, "hits": 0}
+
+    class GitHub(BaseHTTPRequestHandler):
+        def do_GET(self):
+            upstream["hits"] += 1
+            self.send_response(upstream["status"])
+            self.end_headers()
+            self.wfile.write(upstream["body"])
+
+        def log_message(self, *args):
+            pass
+
+    github = HTTPServer(("127.0.0.1", 0), GitHub)
+    threading.Thread(target=github.serve_forever, daemon=True).start()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = dict(os.environ, TMPDIR=str(tmp_path), DSM_CATALOG_URL="http://127.0.0.1:%d/" % github.server_port)
+    php = subprocess.Popen(["php", "-S", "127.0.0.1:%d" % port, "-t", str(build.BASE / "package-source")],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def ask(**extra):
+        form = dict(arch="x86_64", major="7", minor="2", build="72806", language="enu", unique="synology_test")
+        form.update(extra)
+        url = "http://127.0.0.1:%d/" % port
+        try:
+            with urllib.request.urlopen(url, urllib.parse.urlencode(form).encode(), timeout=10) as r:
+                return r.status, json.load(r)["packages"]
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)["packages"]
+
+    def expire():
+        for f in tmp_path.glob("dsm-source-*"):
+            os.utime(str(f), (1, 1))
+
+    try:
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        # Fremder Download-Link wird abgelehnt, ohne Cache gibt es 503
+        upstream["body"] = good.replace(b"github.com/meyer-productions", b"example.org/x")
+        assert ask() == (503, [])
+        upstream["body"] = good
+        status, packages = ask()
+        assert status == 200 and packages[0]["package"] == "CloudSyncWatch"
+        assert packages[0]["desc"].startswith("Alerts") and "desc_ger" not in packages[0]
+        hits = upstream["hits"]
+        assert ask(language="ger")[1][0]["desc"].startswith("Meldet")
+        assert upstream["hits"] == hits  # aus dem Cache
+        assert ask(major="6") == (200, [])
+        # GitHub gestört: alter Stand bleibt verfügbar
+        expire()
+        upstream["status"] = 500
+        assert ask()[1][0]["package"] == "CloudSyncWatch"
+    finally:
+        php.terminate()
+        php.wait()
+        github.shutdown()

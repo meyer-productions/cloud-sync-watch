@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Baut dist/CloudSyncWatch-<version>.spk. Nur Standardbibliothek, läuft überall."""
+"""Baut dist/CloudSyncWatch-<version>.spk und dist/packages.json. Nur Standardbibliothek, läuft überall."""
 import hashlib
 import io
+import json
 import pathlib
+import re
 import tarfile
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 SRC = BASE / "src"
+REPO = "meyer-productions/cloud-sync-watch"
 TEXT = {".py", ".cgi", ".js", ".html", ".css", ".in", ""}
 
 
@@ -39,6 +42,39 @@ def tree(tar, root, prefix="", executable=lambda p: False):
             add(tar, name, content(p), 0o755 if executable(p) else 0o644)
 
 
+def catalog(spk, info, version):
+    """Katalogeintrag für die Paketquelle (package-source/index.php)."""
+    field = dict(re.findall(r'^(\w+)="(.*)"$', info, re.M))
+    data = spk.read_bytes()
+    raw = "https://raw.githubusercontent.com/%s/v%s/" % (REPO, version)
+    return {"packages": [{
+        "package": field["package"],
+        "version": field["version"],
+        "dname": field["displayname"],
+        "desc": field["description"],
+        "desc_ger": field["description_ger"],
+        "link": "https://github.com/%s/releases/download/v%s/%s" % (REPO, version, spk.name),
+        "md5": hashlib.md5(data).hexdigest(),
+        "size": len(data),
+        "thumbnail": [raw + "src/package/ui/images/icon_64.png", raw + "src/package/ui/images/icon_256.png"],
+        "thumbnail_retina": [raw + "src/package/ui/images/icon_256.png"],
+        "snapshot": [raw + "docs/screenshots/overview-dark.png"],
+        "qinst": True,
+        "qupgrade": True,
+        "qstart": True,
+        "startable": field["startable"],
+        "deppkgs": None,
+        "conflictpkgs": None,
+        "download_count": 0,
+        "recent_download_count": 0,
+        "maintainer": field["maintainer"],
+        "maintainer_url": field["maintainer_url"],
+        "distributor": field["distributor"],
+        "distributor_url": field["maintainer_url"],
+        "changelog": "https://github.com/%s/releases/tag/v%s" % (REPO, version),
+    }]}
+
+
 def build():
     version = (BASE / "VERSION").read_text().strip()
     buf = io.BytesIO()
@@ -59,6 +95,8 @@ def build():
         tree(tar, SRC / "conf", "conf/")
         add(tar, "scripts")
         tree(tar, SRC / "scripts", "scripts/", lambda p: True)
+    (out.parent / "packages.json").write_text(
+        json.dumps(catalog(out, info, version), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return out
 
 

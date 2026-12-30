@@ -13,15 +13,16 @@ jobs:
       matrix:
         python: ["3.8", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - run: pip install pytest pyflakes
       - run: python -m pyflakes src/package/lib tools tests
       - run: sh -n src/scripts/start-stop-status && shellcheck -s sh src/scripts/*
+      - run: php -l package-source/index.php
       - run: python -m pytest -q
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.python == '3.12'
         with:
           name: spk
@@ -33,11 +34,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
       - run: python3 tools/build.py
-      - run: >
-          gh release create "$GITHUB_REF_NAME" dist/*.spk --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md
-          ${{ startsWith(github.ref_name, 'v0.') && '--prerelease' || '' }}
+      # Kein --prerelease: die Paketquelle liest «releases/latest», das Vorabversionen auslässt.
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.spk dist/packages.json --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
