@@ -9,6 +9,7 @@ Ergebnis einer Sicherheitsprüfung:
 - Behoben: Bei kurzem Intervall und langer Toleranz konnte der Alarm ausbleiben
 - Behoben: Eine Pipe anstelle der Prüfdatei hielt die ganze Überwachung an
 - Lässt sich die temporäre Setup-App nicht löschen, warnt die App, und der nächste Lauf des Assistenten holt es nach
+- Diese Warnung erscheint auch, wenn das Paket mitten im Assistenten gestoppt wird
 - Zeitstempel in der Zukunft gelten als Störung, statt den Alarm zu unterdrücken
 - Das gespeicherte Mailpasswort gilt nur für denselben Server und Benutzernamen
 - Speichern der Einstellungen räumt übrig gebliebene DSM-Aufgaben auch ohne DSM-Versand weg und meldet Fehler dabei

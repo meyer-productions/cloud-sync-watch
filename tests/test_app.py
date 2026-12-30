@@ -151,6 +151,16 @@ def test_wizard_retries_setup_app_removal(ms):
     assert [a["name"] for a in ms.apps.values()] == [wizard.APP_NAME]
 
 
+def test_wizard_warns_when_service_stops_midway(ms, monkeypatch):
+    add()
+    wizard.track(fake_tid(), "rest", True)
+    csw._save(wizard.FILE, {"id": "x", "state": "working", "steps": []})
+    monkeypatch.setattr(csw, "service_alive", lambda: True)
+    assert not call("get")["setup_left"]
+    monkeypatch.setattr(csw, "service_alive", lambda: False)
+    assert call("get")["setup_left"]
+
+
 def test_wizard_accepts_setup_app_removed_by_hand(ms):
     add()
     wizard.track(fake_tid(), "weg", True)

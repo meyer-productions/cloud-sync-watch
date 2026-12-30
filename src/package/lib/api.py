@@ -103,13 +103,16 @@ def get(_):
     mail["has_password"] = bool(mail.pop("password"))
     tenants = [{k: t[k] for k in ("id", "name", "tenant", "client_id", "expires", "sites")}
                for t in cfg["tenants"]]
+    alive = csw.service_alive()
     return {"checks": checks, "tenants": tenants,
             "settings": dict(cfg["settings"], mail=mail),
-            "service": csw.service_alive(), "mail_error": st.get("mail_error", ""),
+            "service": alive, "mail_error": st.get("mail_error", ""),
             "mail_stale": mail["mode"] == "dsm" and
             csw.time.time() - st.get("mail_pull", 0) > csw.MAIL_STALE,
             "mail_task_old": mail["mode"] == "dsm" and st.get("mail_task") != csw.MAIL_TASK,
-            "setup_left": bool(wizard.leftovers()) and wizard.view()["state"] != "working",
+            # Ohne Dienst arbeitet auch kein Assistent mehr, egal was in wizard.json steht
+            "setup_left": bool(wizard.leftovers()) and not (
+                alive and wizard.view()["state"] == "working"),
             "default_texts": csw.TEXTS, "pkg_user": csw.PKG, "user": USER}
 
 

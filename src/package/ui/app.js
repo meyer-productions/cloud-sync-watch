@@ -137,8 +137,8 @@ function renderBanners() {
       "speichern, damit sie sicherer neu angelegt wird.", false));
   }
   if (data.setup_left) {
-    out.push(banner("Eine temporäre Setup-App mit hohen Rechten ist noch in Entra ID. Der Assistent löscht sie beim " +
-      "nächsten Lauf.", true, button("Assistent starten", startWizard, "primary")));
+    out.push(banner("Die temporäre App «NAS Cloud Sync Watch Setup (temporär)» mit hohen Rechten ist noch in Entra ID. " +
+      "Bitte den Assistenten nochmals ausführen, er löscht sie. Sie lässt sich dort auch von Hand löschen.", true, button("Assistent starten", startWizard, "primary")));
   }
   if (data.mail_error) out.push(banner(data.mail_error, true));
   const open = data.checks.filter((c) => !c.granted && c.status !== "off");
