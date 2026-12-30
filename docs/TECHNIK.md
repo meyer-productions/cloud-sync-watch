@@ -57,5 +57,8 @@ aus dem neuesten Release (15 Minuten zwischengespeichert) und liefert sie aus. D
 von GitHub, das Repo muss dafür öffentlich sein. Nach einem neuen Tag ist auf dem Server nichts zu tun.
 
 - Der Schrägstrich am Schluss der Adresse ist nötig, sonst geht der POST bei der Umleitung verloren.
+- Eine Quelle gilt für alle DSM-Pakete von meyer.productions. Eine weitere App braucht eine Zeile in `PROJECTS` und
+  eine `packages.json` im Release.
+- Im Browser führt die Adresse auf die Projektseite.
 - Vorabversionen (Prerelease) erscheinen nicht in der Paketquelle.
 - Ist GitHub gestört, wird der letzte bekannte Stand ausgeliefert.

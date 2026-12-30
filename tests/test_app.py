@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import re
@@ -373,7 +374,8 @@ def test_package_source(tmp_path):
     class GitHub(BaseHTTPRequestHandler):
         def do_GET(self):
             upstream["hits"] += 1
-            self.send_response(upstream["status"])
+            path = "/meyer-productions/cloud-sync-watch/releases/latest/download/packages.json"
+            self.send_response(upstream["status"] if self.path == path else 404)
             self.end_headers()
             self.wfile.write(upstream["body"])
 
@@ -385,7 +387,7 @@ def test_package_source(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = dict(os.environ, TMPDIR=str(tmp_path), DSM_CATALOG_URL="http://127.0.0.1:%d/" % github.server_port)
+    env = dict(os.environ, TMPDIR=str(tmp_path), DSM_GITHUB_URL="http://127.0.0.1:%d" % github.server_port)
     php = subprocess.Popen(["php", "-S", "127.0.0.1:%d" % port, "-t", str(build.BASE / "package-source")],
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -410,6 +412,12 @@ def test_package_source(tmp_path):
                 break
             except OSError:
                 time.sleep(0.1)
+        # Aufruf im Browser führt auf die Projektseite
+        browser = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        browser.request("GET", "/")
+        answer = browser.getresponse()
+        assert (answer.status, answer.getheader("Location")) == (302, "https://meyer.productions/projekte/")
+        browser.close()
         # Fremder Download-Link wird abgelehnt, ohne Cache gibt es 503
         upstream["body"] = good.replace(b"github.com/meyer-productions", b"example.org/x")
         assert ask() == (503, [])
