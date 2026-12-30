@@ -29,6 +29,11 @@ Kurze Netzunterbrüche lösen keinen Alarm aus.
    Dieser Umweg ist nötig, weil ein Administrator mit delegierten Rechten Mitglied jeder Site sein müsste.
 4. Neues Secret speichern, altes entfernen.
 
+## Oberfläche
+
+`CloudSyncWatch.js` öffnet ein DSM-Fenster mit `index.html` als iframe. Das Stylesheet liegt absichtlich unter
+`ui/app/page.css`: Eine `ui/style.css` lädt DSM in den ganzen Desktop, ihre Regeln verändern dann DSM selbst.
+
 ## Anmeldung an der Oberfläche
 
 DSM schützt CGI-Dateien von Paketen nicht selbst. `api.py` fragt deshalb bei jedem Aufruf
