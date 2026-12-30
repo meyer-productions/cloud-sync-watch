@@ -30,6 +30,8 @@ class Microsoft:
         self.down = False
         self.folders = {"": ["NAS", "Archiv"], "NAS": ["Büro & Co", "Fotos"]}
         self.fail_grant = None
+        self.titles = {}        # Site -> Anzeigename
+        self.list_all = True    # getAllSites erlaubt
         self.log = []
         self.n = 0
 
@@ -164,6 +166,11 @@ class Microsoft:
         full = "Sites.FullControl.All" in roles
         if path == "/sites/root":
             return (200, {"webUrl": "https://contoso.sharepoint.com"}) if full else (403, {})
+        if path in ("/sites/getAllSites", "/sites"):
+            if not full or (path != "/sites" and not self.list_all):
+                return 403, {}
+            return 200, {"value": [{"displayName": t, "webUrl": "https://" + urllib.parse.quote(
+                r.replace(":", "", 1))} for r, t in self.titles.items()]}
         rest = path[len("/sites/"):]
         ref = next((r for r in SITES if rest == r or rest.startswith(r + "/")), None)
         if not ref:

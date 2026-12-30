@@ -11,6 +11,7 @@ Die dauerhafte App hat nur Sites.Selected mit Leserecht auf die gewählten Sites
 import base64
 import hashlib
 import json
+import re
 import secrets
 import time
 import urllib.parse
@@ -261,6 +262,62 @@ def grant(token, ref, app_id):
         {"application": {"id": app_id, "displayName": APP_NAME}}]})
 
 
+def all_sites(token):
+    try:
+        path, sites = "/sites/getAllSites", []
+        for _ in range(100):
+            page = call(token, "GET", path)
+            sites += page.get("value", [])
+            link = page.get("@odata.nextLink", "")
+            if not link.startswith(csw.GRAPH + "/"):
+                break
+            path = link[len(csw.GRAPH):]
+        return sites
+    except csw.CheckError:
+        return call(token, "GET", "/sites?search=*").get("value", [])
+
+
+def plain(name):
+    return re.sub(r"[\W_]+", "", name).casefold()
+
+
+def find_site(token, ref):
+    """Site über den Anzeigenamen suchen: Cloud Sync liefert nur diesen, nicht die Adresse."""
+    host, _, site = ref.partition(":")
+    if not re.match(r"^/(sites|teams)/", site, re.I):
+        raise csw.CheckError("Site nicht gefunden. Bitte die Adresse der Überwachung prüfen.")
+    want = plain(site.split("/")[2])
+    exact, similar = set(), set()
+    for s in all_sites(token):
+        u = urllib.parse.urlsplit(s.get("webUrl", ""))
+        path = urllib.parse.unquote(u.path).rstrip("/")
+        if (u.hostname or "").lower() != host or not re.match(r"^/(sites|teams)/[^/]+$", path, re.I):
+            continue
+        name = plain(s.get("displayName") or "")
+        if name and name == want:
+            exact.add(path)
+        elif name and want and (name in want or want in name):
+            similar.add(path)
+    if len(exact) == 1:
+        return host + ":" + exact.pop()
+    hits = sorted(exact or similar)[:5]
+    raise csw.CheckError("Site nicht gefunden. %sBitte den Ordner im Browser öffnen und die Adresse "
+                         "in der Überwachung eintragen." % (
+                             "Möglich wäre: %s. " % ", ".join(hits) if hits else ""))
+
+
+def move_checks(old, new):
+    """Überwachungen auf die richtige Site-Adresse umstellen."""
+    with csw.locked():
+        cfg = csw.load_config()
+        for c in cfg["checks"]:
+            t = csw.parse_url(c["url"])
+            if csw.site_ref(t) == old:
+                c["url"] = "https://" + urllib.parse.quote(
+                    new.replace(":", "", 1) + t["folder"][len(t["site"]):])
+        csw.save_config(cfg)
+
+
 def provision(wid, token, tid):
     update(wid, state="working", step="Angemeldet.", user_code="", login_url="", message="")
     graph_sp = call(token, "GET", "/servicePrincipals(appId='%s')?$select=id,appRoles" % GRAPH_APP)
@@ -302,7 +359,13 @@ def provision(wid, token, tid):
         failed = 0
         for ref in refs:
             try:
-                retry(lambda: grant(admin, ref, app["appId"]), 20)
+                try:
+                    retry(lambda: grant(admin, ref, app["appId"]), 20)
+                except csw.NotFound:
+                    wrong, ref = ref, find_site(admin, ref)
+                    retry(lambda: grant(admin, ref, app["appId"]), 20)
+                    move_checks(wrong, ref)
+                    update(wid, step="Adresse korrigiert: %s statt %s" % (ref, wrong))
                 if ref not in new["sites"]:
                     new["sites"].append(ref)
                 update(wid, step="Leserecht erteilt: " + ref)

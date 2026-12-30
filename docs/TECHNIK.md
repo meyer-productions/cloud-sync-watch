@@ -27,6 +27,8 @@ Kurze Netzunterbrüche lösen keinen Alarm aus.
    Erlaubt der Tenant keine 730 Tage, werden 365, 180 und 90 versucht.
 3. Temporäre App mit `Sites.FullControl.All` anlegen, damit pro Site das Recht `read` erteilen, App löschen.
    Dieser Umweg ist nötig, weil ein Administrator mit delegierten Rechten Mitglied jeder Site sein müsste.
+   Findet Graph eine Site nicht, sucht der Assistent sie über den Anzeigenamen und korrigiert die Adresse der
+   Überwachung, aber nur bei genau einem Treffer. Cloud Sync liefert nämlich nur Anzeigenamen.
 4. Neues Secret speichern, altes entfernen.
 
 ## Oberfläche

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 – 30.12.2026
+
+- Der Assistent findet SharePoint-Sites auch über ihren Anzeigenamen und korrigiert die Adresse übernommener Aufträge
+
 ## 0.10.2 – 30.12.2026
 
 - Behoben: «Aus Cloud Sync übernehmen» blieb stehen, wenn ein Aufruf keine Antwort bekam

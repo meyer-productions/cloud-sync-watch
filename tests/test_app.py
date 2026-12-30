@@ -138,6 +138,33 @@ def test_wizard_failure_still_removes_setup_app(ms):
     assert not call("get")["checks"][0]["granted"]
 
 
+@pytest.mark.parametrize("list_all", [True, False])
+def test_wizard_finds_site_by_title(ms, list_all):
+    ms.titles = {TEAM_REF: "Team Büro-Projekte", ANNA_REF: "TeamBüroProjekte"}
+    ms.list_all = list_all
+    cid = add(url="https://contoso.sharepoint.com/sites/TeamB%C3%BCro-Projekte/Dokumente/NAS%20X")
+    res = setup_wizard()
+    assert res["state"] == "done" and any("Adresse korrigiert" in s for s in res["steps"])
+    c = call("get")["checks"][0]
+    assert c["granted"]
+    assert c["url"] == "https://contoso.sharepoint.com/sites/Projekte/Dokumente/NAS%20X"
+    csw.run_check(cid)
+    upload(ms, cid, TEAM_REF, "NAS X")
+    assert csw.run_check(cid)["status"] == "ok"
+
+
+def test_wizard_does_not_guess_site(ms):
+    other = "contoso.sharepoint.com:/sites/Projekte2"
+    url = "https://contoso.sharepoint.com/sites/TeamX/Dokumente"
+    for titles in ({TEAM_REF: "Team X", other: "TeamX"}, {TEAM_REF: "Team X Archiv"}):
+        ms.titles = titles
+        if not csw.load_config()["checks"]:
+            add(url=url)
+        res = setup_wizard()
+        assert res["state"] == "failed" and any("/sites/Projekte" in s for s in res["steps"])
+        assert call("get")["checks"][0]["url"] == url and not ms.grants.get(TEAM_REF)
+
+
 def test_wizard_wrong_tenant(ms):
     add(url="https://fabrikam.sharepoint.com/sites/x/Docs")
     res = setup_wizard()
