@@ -66,7 +66,8 @@ Ohne Paketquelle: `CloudSyncWatch-<version>.spk` von der [Release-Seite](../../r
 
 1. **Cloud Sync Watch** im DSM-Hauptmenü öffnen.
 2. **Aus Cloud Sync übernehmen** und die vorgeschlagenen Cloud-Adressen prüfen. Cloud Sync liefert nur Anzeigenamen,
-   der Vorschlag kann deshalb abweichen. Oder von Hand **Hinzufügen**: lokaler Ordner und die Adresse **desselben**
+   der Vorschlag kann deshalb abweichen. Bei OneDrive unter **OneDrive von** die E-Mail-Adresse der Person eintragen,
+   falls sie fehlt. Oder von Hand **Hinzufügen**: lokaler Ordner und die Adresse **desselben**
    Ordners in der Cloud (Adresszeile des Browsers, kein Freigabelink).
 3. **Mit Microsoft verbinden**, den Code auf der Microsoft-Seite eingeben und anmelden. Den Rest erledigt der Assistent.
    Danach lassen sich die Ordner dieser Sites auch in der App auswählen.
