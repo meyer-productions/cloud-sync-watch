@@ -52,7 +52,7 @@ python3 /var/packages/CloudSyncWatch/target/lib/csw.py status
 ## Paketquelle
 
 Das Paket-Zentrum fragt Quellen per POST ab (`arch`, `major`, `build`, `language` …). GitHub Pages lehnt POST mit
-405 ab, darum steht `package-source/index.php` auf `https://meyer.productions/dsm/`. Die Datei holt `packages.json`
+405 ab, darum steht `package-source/index.php` auf `https://meyer.productions/repo/dsm/`. Die Datei holt `packages.json`
 aus dem neuesten Release (15 Minuten zwischengespeichert) und liefert sie aus. Download, Icon und Bild kommen direkt
 von GitHub, das Repo muss dafür öffentlich sein. Nach einem neuen Tag ist auf dem Server nichts zu tun.
 

@@ -49,7 +49,7 @@ Toleranz sind einstellbar.
 ## Installation
 
 1. **Paket-Zentrum > Einstellungen > Paketquellen > Hinzufügen**: Name `meyer.productions`, Ort
-   `https://meyer.productions/dsm/` (mit Schrägstrich am Schluss).
+   `https://meyer.productions/repo/dsm/` (mit Schrägstrich am Schluss).
 2. Unter **Community** «Cloud Sync Watch» installieren. Den Hinweis auf den unbekannten Herausgeber bestätigen.
 3. Schreibrecht erteilen: **Systemsteuerung > Freigegebener Ordner > (Ordner) > Bearbeiten >
    Berechtigungen**, oben «Interner Systembenutzer» wählen und `CloudSyncWatch` **Lesen/Schreiben** geben.
