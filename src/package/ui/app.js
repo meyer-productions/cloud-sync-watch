@@ -269,15 +269,27 @@ function pickCloud() {
 const encodePath = (path) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
 const under = (path, base) => path === base || path.startsWith(base + "/");
 
-/* Cloud Sync kennt nur Anzeigenamen, die Adresse ist deshalb ein Vorschlag */
-function suggestUrl(type, prop, resource, remote) {
-  let host;
+function sharePointHost(resource) {
   try {
-    host = new URL(resource).hostname;
+    const host = new URL(resource).hostname;
+    return /\.sharepoint\.[a-z.]+$/i.test(host) ? host : "";
   } catch {
     return "";
   }
-  if (!/\.sharepoint\.[a-z.]+$/i.test(host)) return "";
+}
+
+/* person: E-Mail-Adresse oder Anzeigename. Zum Namen sucht der Assistent das richtige OneDrive. */
+function oneDriveUrl(host, person, remote) {
+  person = person.trim();
+  if (!host || !person || person.includes("/")) return "";
+  const site = person.includes("@") ? person.toLowerCase().replace(/[^a-z0-9]/g, "_") : encodeURIComponent(person);
+  return [`https://${host.replace(/^([^.]+?)(-my)?\./, "$1-my.")}/personal/${site}/Documents`, encodePath(remote || "")]
+    .filter(Boolean).join("/");
+}
+
+/* Cloud Sync kennt nur Anzeigenamen, die Adresse ist deshalb ein Vorschlag */
+function suggestUrl(type, prop, host, remote) {
+  if (!host) return "";
   let base;
   if (type === "spo") {
     const parts = (prop.bucket_name || "").split("/").filter(Boolean);
@@ -285,8 +297,7 @@ function suggestUrl(type, prop, resource, remote) {
     const library = parts.pop();
     base = `sites/${encodeURIComponent(parts.join("").replace(/\s+/g, ""))}/${encodeURIComponent(library)}`;
   } else {
-    if (!(prop.user_name || "").includes("@")) return "";
-    base = `personal/${prop.user_name.toLowerCase().replace(/[^a-z0-9]/g, "_")}/Documents`;
+    return oneDriveUrl(host, prop.user_name || "", remote);
   }
   return [`https://${host}`, base, encodePath(remote || "")].filter(Boolean).join("/");
 }
@@ -319,7 +330,12 @@ async function cloudSyncJobs(progress = () => {}) {
     : attempt(dsm("SYNO.CloudSync", 1, "get_property", { connection_id: c.id }, 10),
       `${label(c)}, kein Adressvorschlag`, {}))));
   const jobs = [];
+  // Ohne Angabe der Verbindung: Tenant aus dem bestehenden Zugang oder einer anderen Verbindung
+  const hosts = new Set([...(data?.tenants || []).map((t) => t.name), ...conns.map((c) => sharePointHost(c.resource))]
+    .filter((h) => h.includes(".sharepoint.")).map((h) => h.toLowerCase().replace(/^([^.]+?)-my\./, "$1.")));
+  const fallback = hosts.size === 1 ? [...hosts][0] : "";
   conns.forEach((c, n) => {
+    const host = sharePointHost(c.resource) || fallback;
     const prop = { ...props[n], user_name: props[n].user_name || c.user_name };
     const sess = sessions[n].sess || [];
     for (const s of sess) {
@@ -332,7 +348,8 @@ async function cloudSyncJobs(progress = () => {}) {
         name: `${c.type === "spo" ? "SharePoint" : "OneDrive"} ${who || ""}`.trim() +
           (sess.length > 1 && rest.length ? ` – ${rest[rest.length - 1]}` : ""),
         shown: s.local_sync_path, local: root ? [root, ...rest].filter(Boolean).join("/") : "",
-        url: suggestUrl(c.type, prop, c.resource, s.remote_sync_path), download: s.sync_direction === "ONLY_DOWNLOAD",
+        url: suggestUrl(c.type, prop, host, s.remote_sync_path),
+        person: c.type === "spo" ? null : prop.user_name || "", host, remote: s.remote_sync_path, download: s.sync_direction === "ONLY_DOWNLOAD",
       });
     }
   });
@@ -366,7 +383,8 @@ async function openImport() {
 
 function showImport(found) {
   const parts = [el("p", { className: "muted" }, "Die Cloud-Adresse ist ein Vorschlag aus den Angaben von Cloud Sync. " +
-    "Bitte prüfen: Sie muss auf denselben Ordner zeigen, den Cloud Sync befüllt.")];
+    "Bitte prüfen: Sie muss auf denselben Ordner zeigen, den Cloud Sync befüllt. Namen statt genauer Adressen " +
+    "löst der Assistent beim Verbinden mit Microsoft auf.")];
   if (!found.all) {
     parts.push(el("p", { className: "muted" }, "Cloud Sync zeigt möglicherweise nur deine eigenen Verbindungen. " +
       "Für alle Benutzer dort in den Einstellungen die Administratoransicht einschalten."));
@@ -381,10 +399,21 @@ function showImport(found) {
     const pick = el("input", { type: "checkbox", checked: !why && !!j.local && !!j.url, disabled: !!why });
     const row = { pick, name: el("input", { value: j.name, maxLength: 80 }), local: el("input", { value: j.local }),
       url: el("input", { value: j.url, placeholder: "Adresse aus dem Browser einfügen" }), error: el("p", { className: "error" }) };
+    let person = null;
+    if (j.person !== null && j.host) {
+      person = el("input", { value: j.person, placeholder: "anna@firma.ch" });
+      let name = j.name;
+      person.addEventListener("input", () => {
+        row.url.value = oneDriveUrl(j.host, person.value, j.remote);
+        pick.checked = !!row.url.value && !!row.local.value;
+        if (row.name.value === name) row.name.value = name = `OneDrive ${person.value.trim()}`.trim().slice(0, 80);
+      });
+    }
     row.node = el("div", { className: "job" },
       el("label", { className: "check" }, pick, `${j.name} · ${j.shown}`),
       why ? el("div", { className: "meta" }, why) : null,
       ...(why ? [] : [el("label", {}, "Bezeichnung", row.name), el("label", {}, "Lokaler Ordner", row.local),
+        person && el("label", {}, "OneDrive von (E-Mail-Adresse der Microsoft-Anmeldung)", person),
         el("label", {}, "Cloud-Adresse", row.url), row.error]));
     if (!why) importRows.push(row);
     parts.push(row.node);

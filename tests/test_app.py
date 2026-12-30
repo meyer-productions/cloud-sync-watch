@@ -153,6 +153,15 @@ def test_wizard_finds_site_by_title(ms, list_all):
     assert csw.run_check(cid)["status"] == "ok"
 
 
+def test_wizard_finds_onedrive_by_person(ms):
+    ms.titles["contoso.sharepoint.com:/sites/Projekte"] = "Dora Muster"      # keine Person
+    add(url="https://contoso-my.sharepoint.com/personal/Dora%20Muster/Documents/NAS")
+    assert setup_wizard()["state"] == "done"
+    c = call("get")["checks"][0]
+    assert c["granted"] and c["kind"] == "OneDrive"
+    assert c["url"] == "https://contoso-my.sharepoint.com/personal/d_muster_contoso_com/Documents/NAS"
+
+
 def test_wizard_does_not_guess_site(ms):
     other = "contoso.sharepoint.com:/sites/Projekte2"
     url = "https://contoso.sharepoint.com/sites/TeamX/Dokumente"

@@ -284,14 +284,15 @@ def plain(name):
 def find_site(token, ref):
     """Site über den Anzeigenamen suchen: Cloud Sync liefert nur diesen, nicht die Adresse."""
     host, _, site = ref.partition(":")
-    if not re.match(r"^/(sites|teams)/", site, re.I):
+    if not site:
         raise csw.CheckError("Site nicht gefunden. Bitte die Adresse der Überwachung prüfen.")
+    area = "personal" if site.lower().startswith("/personal/") else "sites|teams"
     want = plain(site.split("/")[2])
     exact, similar = set(), set()
     for s in all_sites(token):
         u = urllib.parse.urlsplit(s.get("webUrl", ""))
         path = urllib.parse.unquote(u.path).rstrip("/")
-        if (u.hostname or "").lower() != host or not re.match(r"^/(sites|teams)/[^/]+$", path, re.I):
+        if (u.hostname or "").lower() != host or not re.match(r"^/(%s)/[^/]+$" % area, path, re.I):
             continue
         name = plain(s.get("displayName") or "")
         if name and name == want:

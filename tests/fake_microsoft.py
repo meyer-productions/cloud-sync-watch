@@ -9,6 +9,7 @@ TID = "11111111-2222-3333-4444-555555555555"
 SITES = {
     "contoso-my.sharepoint.com:/personal/anna_contoso_com": "/personal/anna_contoso_com/Documents",
     "contoso-my.sharepoint.com:/personal/beat_contoso_com": "/personal/beat_contoso_com/Documents",
+    "contoso-my.sharepoint.com:/personal/d_muster_contoso_com": "/personal/d_muster_contoso_com/Documents",
     "contoso.sharepoint.com:/sites/Projekte": "/sites/Projekte/Freigegebene Dokumente",
 }
 
@@ -30,7 +31,7 @@ class Microsoft:
         self.down = False
         self.folders = {"": ["NAS", "Archiv"], "NAS": ["Büro & Co", "Fotos"]}
         self.fail_grant = None
-        self.titles = {}        # Site -> Anzeigename
+        self.titles = {"contoso-my.sharepoint.com:/personal/d_muster_contoso_com": "Dora Muster"}     # Site -> Anzeigename
         self.list_all = True    # getAllSites erlaubt
         self.log = []
         self.n = 0

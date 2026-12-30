@@ -28,7 +28,8 @@ SAMPLES = [
 
 
 def prepare(root, ms):
-    for local in [s[1] for s in SAMPLES] + ["/volume1/homes/carla/OneDrive", "/volume1/Archiv"]:
+    for local in [s[1] for s in SAMPLES] + ["/volume1/homes/carla/OneDrive", "/volume1/homes/dora/OneDrive",
+                                             "/volume1/homes/emil/OneDrive", "/volume1/Archiv"]:
         pathlib.Path(root + local).mkdir(parents=True)
     if "--empty" in sys.argv:
         return
@@ -80,7 +81,14 @@ def dsm(form):
             return {"is_admin_mode": False, "conn": [
                 {"id": 1, "type": "od_v1_business", "resource": "https://contoso-my.sharepoint.com/"},
                 {"id": 2, "type": "spo", "resource": "https://contoso.sharepoint.com/"},
-                {"id": 3, "type": "dropbox"}]}
+                {"id": 3, "type": "dropbox"},
+                {"id": 4, "type": "od_v1_business", "resource": "", "user_name": "Dora Muster"},
+                {"id": 5, "type": "od_v1_business", "resource": ""}]}
+        if method == "get_property" and cid in (4, 5):
+            return {}
+        if method == "list_sess" and cid in (4, 5):
+            return {"sess": [{"local_sync_path": "/homes/%s/OneDrive" % ("dora" if cid == 4 else "emil"),
+                              "remote_sync_path": "/NAS", "sync_direction": "ONLY_UPLOAD"}]}
         if method == "get_property":
             return {"user_name": "carla@contoso.com"} if cid == 1 else {"bucket_name": "/Projekte/Dokumente"}
         if method == "list_sess":

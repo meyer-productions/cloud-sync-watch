@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4 – 30.12.2026
+
+- OneDrives aus Cloud Sync übernehmen, auch wenn Cloud Sync nur den Namen der Person kennt: Der Assistent sucht das
+  passende OneDrive, sonst genügt die E-Mail-Adresse der Person
+
 ## 0.10.3 – 30.12.2026
 
 - Der Assistent findet SharePoint-Sites auch über ihren Anzeigenamen und korrigiert die Adresse übernommener Aufträge
