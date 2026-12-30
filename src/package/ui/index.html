@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloud Sync Watch</title>
 <link rel="icon" href="images/icon_32.png">
-<link rel="stylesheet" href="app/page.css">
+<link rel="stylesheet" href="app/page.css?v=@VERSION@">
 </head>
 <body>
 <header>
   <img src="images/icon_64.png" alt="" width="32" height="32">
-  <h1>Cloud Sync Watch</h1>
+  <h1 title="Version @VERSION@">Cloud Sync Watch</h1>
   <nav role="tablist">
     <button role="tab" data-tab="checks">Überwachungen</button>
     <button role="tab" data-tab="access">Microsoft 365</button>
@@ -121,6 +121,6 @@
   <p id="confirm-text"></p>
   <div class="actions"><button id="confirm-no">Abbrechen</button><button class="danger" id="confirm-yes">Löschen</button></div>
 </dialog>
-<script src="app.js"></script>
+<script src="app.js?v=@VERSION@"></script>
 </body>
 </html>

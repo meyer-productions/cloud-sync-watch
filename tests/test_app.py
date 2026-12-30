@@ -435,7 +435,13 @@ def test_package():
             assert b"\r" not in pkg.extractfile("ui/api.cgi").read()
             # DSM lädt ui/style.css in den ganzen Desktop, Stylesheets der iframe-Seite gehören nach ui/app/
             assert [n for n in inner if n.endswith(".css")] == ["ui/app/page.css"]
-            assert b'href="app/page.css"' in pkg.extractfile("ui/index.html").read()
+            # Nach einem Update darf der Browser keine alte Oberfläche zeigen
+            version = (build.BASE / "VERSION").read_text().strip()
+            page = pkg.extractfile("ui/index.html").read().decode("utf-8")
+            assert 'href="app/page.css?v=%s"' % version in page and 'src="app.js?v=%s"' % version in page
+            assert "@VERSION@" not in page
+            assert b'index.html?t=" + Date.now()' in pkg.extractfile("ui/CloudSyncWatch.js").read()
+            assert all(m.mtime > 1700000000 for m in pkg.getmembers())
             assert "ui/images/icon_256.png" in inner and "lib/wizard.py" in inner
 
 

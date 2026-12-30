@@ -24,7 +24,7 @@ Ext.define("SYNO.SDS.CloudSyncWatch.MainWindow", {
                 xtype: "box",
                 autoEl: {
                     tag: "iframe",
-                    src: "/webman/3rdparty/CloudSyncWatch/index.html",
+                    src: "/webman/3rdparty/CloudSyncWatch/index.html?t=" + Date.now(), // nie aus dem Browser-Cache
                     frameborder: "0",
                     style: "width:100%;height:100%;border:0"
                 }

@@ -6,6 +6,7 @@ import json
 import pathlib
 import re
 import tarfile
+import time
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 SRC = BASE / "src"
@@ -15,12 +16,15 @@ TEXT = {".py", ".cgi", ".js", ".html", ".css", ".in", ""}
 
 def content(path):
     data = path.read_bytes()
+    if path.suffix == ".html":
+        data = data.replace(b"@VERSION@", (BASE / "VERSION").read_bytes().strip())
     return data.replace(b"\r\n", b"\n") if path.suffix in TEXT else data
 
 
 def add(tar, name, data=None, mode=0o644):
     info = tarfile.TarInfo(name)
     info.mode = mode
+    info.mtime = int(time.time())  # ohne Datum (1970) hält der Browser alte Dateien nach einem Update für aktuell
     info.uname = info.gname = "root"
     if data is None:
         info.type = tarfile.DIRTYPE

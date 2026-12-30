@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 – 30.12.2026
+
+- Behoben: Nach einem Update zeigte der Browser weiterhin die alte Oberfläche aus dem Cache
+
 ## 0.10.0 – 30.12.2026
 
 - E-Mails über den Mailserver von DSM, ein eigener Mailserver bleibt möglich
